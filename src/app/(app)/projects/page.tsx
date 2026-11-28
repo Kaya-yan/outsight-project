@@ -142,12 +142,23 @@ export default function ProjectsPage() {
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ articleIds: selectedIds, newStatus: batchStatus }),
       });
-      if (res.ok) {
+      const json = await res.json().catch(() => ({}));
+      const failed: Array<{ title?: string; id?: string; reason?: string }> = json.failed ?? [];
+      if (res.ok || json.updated > 0) {
+        // 展示部分成功的明细，而不是笼统报错
+        let msg = `已更新 ${json.updated ?? 0} 篇`;
+        if (failed.length > 0) {
+          const preview = failed
+            .slice(0, 5)
+            .map((f) => `「${f.title || (f.id ?? "").slice(0, 8)}」${f.reason ?? ""}`)
+            .join("\n");
+          msg += `\n\n${failed.length} 篇未能变更：\n${preview}${failed.length > 5 ? `\n…等共 ${failed.length} 篇` : ""}`;
+        }
+        alert(msg);
         setBatchStatus(null);
         clearSelection();
         fetchArticles();
       } else {
-        const json = await res.json();
         alert(json.error ?? "批量操作失败");
       }
     } catch {

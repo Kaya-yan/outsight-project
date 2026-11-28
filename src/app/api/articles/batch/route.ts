@@ -17,30 +17,38 @@ export async function POST(request: Request) {
     return NextResponse.json({ error: "请提供语料ID列表和目标状态" }, { status: 400 });
   }
 
-  // Validate each article's status transition
-  const failed: { id: string; reason: string }[] = [];
+  // 逐篇校验，部分成功：此前任一篇状态不符就整批 400，
+  // 混合状态的选择集几乎必然整体失败，用户只看到笼统报错
+  const updatable: string[] = [];
+  const failed: { id: string; title: string; reason: string }[] = [];
   for (const id of articleIds) {
     const { data: article } = await getArticleById(supabase, id);
     if (!article) {
-      failed.push({ id, reason: "未找到该语料" });
+      failed.push({ id, title: "", reason: "未找到该语料" });
       continue;
     }
     const currentStatus = article.status as ArticleStatus;
     const allowed = ARTICLE_STATUS_TRANSITIONS[currentStatus];
     if (!allowed || !allowed.includes(newStatus)) {
-      failed.push({
-        id,
-        reason: `不能从"${currentStatus}"转为"${newStatus}"`,
-      });
+      failed.push({ id, title: article.title ?? "", reason: `不能从"${currentStatus}"转为"${newStatus}"` });
+      continue;
     }
+    updatable.push(id);
+  }
+
+  let updated = 0;
+  if (updatable.length > 0) {
+    const { error } = await bulkUpdateStatus(supabase, updatable, newStatus);
+    if (error) return NextResponse.json({ error: "批量更新失败" }, { status: 500 });
+    updated = updatable.length;
   }
 
   if (failed.length > 0) {
-    return NextResponse.json({ error: "部分语料无法变更状态", failed }, { status: 400 });
+    return NextResponse.json(
+      { success: true, updated, failed, message: `${updated} 篇已更新，${failed.length} 篇未能变更` },
+      { status: failed.length === articleIds.length ? 400 : 200 },
+    );
   }
 
-  const { error } = await bulkUpdateStatus(supabase, articleIds, newStatus);
-  if (error) return NextResponse.json({ error: "批量更新失败" }, { status: 500 });
-
-  return NextResponse.json({ success: true, updated: articleIds.length });
+  return NextResponse.json({ success: true, updated, failed: [] });
 }

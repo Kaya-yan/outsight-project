@@ -3,6 +3,7 @@ import { createClient } from "@/lib/supabase/server";
 import { getArticleById, updateArticle, deleteArticle } from "@/lib/data-access/articles";
 import { getProfileById } from "@/lib/data-access/profiles";
 import { ARTICLE_STATUS_TRANSITIONS, type ArticleStatus } from "@/types/database";
+import { countWords, countWordsFromHtml } from "@/lib/word-count";
 
 export async function GET(
   _request: Request,
@@ -42,6 +43,31 @@ export async function PATCH(
         { error: `不能从"${currentStatus}"转为"${newStatus}"` },
         { status: 400 },
       );
+    }
+  }
+
+  // 正文变更时：重算字数 + 同步全文状态（此前编辑表单写正文不写字数/状态，
+  // 导致表格字数显示 "-"、全文补足面板虚报缺失）
+  const textProvided = typeof body.full_text === "string" || typeof body.content === "string";
+  if (textProvided) {
+    const { data: current } = await getArticleById(supabase, id);
+    if (current) {
+      const incoming = typeof body.full_text === "string" && body.full_text.trim()
+        ? body.full_text
+        : typeof body.content === "string"
+          ? body.content
+          : "";
+      const looksHtml = /<[a-z][^>]*>/i.test(incoming);
+      body.word_count = looksHtml ? countWordsFromHtml(incoming) : countWords(incoming);
+      const plainTrimmed = looksHtml
+        ? incoming.replace(/<[^>]*>/g, " ").trim()
+        : incoming.trim();
+      if (plainTrimmed.length >= 200) {
+        const cur = current.full_text_status;
+        if (!cur || cur === "missing") {
+          body.full_text_status = "manual_uploaded";
+        }
+      }
     }
   }
 

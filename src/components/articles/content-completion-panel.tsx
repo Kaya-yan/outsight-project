@@ -74,20 +74,21 @@ export function ContentCompletionPanel({ onComplete }: ContentCompletionPanelPro
     setProgress({ done: 0, total: stats.fetchable });
 
     try {
-      // Fetch articles that need full text
-      const res = await fetch("/api/articles/completion-stats");
-      if (!res.ok) return;
-      await res.json();
-
-      // Get fetchable article IDs
-      const articlesRes = await fetch("/api/articles?pageSize=1000&fullTextStatus=missing,partial");
-      if (!articlesRes.ok) return;
-      const articlesData = await articlesRes.json();
-
-      const fetchableArticles = (articlesData.data || []).filter(
-        (a: { url?: string; full_text_status?: string }) =>
-          a.url && (a.full_text_status === "missing" || a.full_text_status === "partial" || !a.full_text_status)
-      );
+      // Get fetchable article IDs — 分页拉全（此前 pageSize=1000 单页，语料超 1000 篇时漏抓）
+      const fetchableArticles: Array<{ id: string; url?: string; full_text_status?: string }> = [];
+      let page = 1;
+      const PAGE = 500;
+      while (true) {
+        const articlesRes = await fetch(`/api/articles?page=${page}&pageSize=${PAGE}&fullTextStatus=missing,partial`);
+        if (!articlesRes.ok) break;
+        const articlesData = await articlesRes.json();
+        const rows = (articlesData.data || []) as Array<{ id: string; url?: string; full_text_status?: string }>;
+        fetchableArticles.push(...rows.filter((a) => a.url));
+        const total = articlesData.total ?? 0;
+        if (rows.length < PAGE || fetchableArticles.length >= total) break;
+        page += 1;
+        if (page > 20) break; // 安全上限
+      }
 
       setProgress({ done: 0, total: fetchableArticles.length });
 
@@ -213,8 +214,10 @@ export function ContentCompletionPanel({ onComplete }: ContentCompletionPanelPro
 
   if (!stats) return null;
 
-  const completionRate = stats.total > 0
-    ? Math.round(((stats.byStatus.complete || 0) + (stats.byStatus.manual_uploaded || 0)) / stats.total * 100)
+  // 完成率分母排除 paywalled（付费墙无法补齐，计入则率永远到不了 100%）
+  const rateDenominator = stats.total - (stats.byStatus.paywalled || 0);
+  const completionRate = rateDenominator > 0
+    ? Math.round(((stats.byStatus.complete || 0) + (stats.byStatus.manual_uploaded || 0)) / rateDenominator * 100)
     : 0;
 
   // Media stats table

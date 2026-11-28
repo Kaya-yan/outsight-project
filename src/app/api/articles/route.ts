@@ -4,6 +4,7 @@ import { listArticles, createArticle, updateArticle } from "@/lib/data-access/ar
 import { isWithinResearchPeriod, autoPeriod } from "@/lib/time-filter";
 import { normalizeUrl, hashUrl } from "@/lib/dedup";
 import { runPreReadPipeline } from "@/lib/ai/pre-read-pipeline";
+import { countWordsFromHtml, countWords } from "@/lib/word-count";
 import type { CreateArticleInput } from "@/lib/data-access/articles";
 
 export async function GET(request: Request) {
@@ -81,6 +82,11 @@ export async function POST(request: Request) {
   body.period = body.period ?? autoPeriod(body.publish_date) ?? undefined;
   body.url_hash = urlHash;
   body.full_text_status = body.full_text_status ?? (body.content ? "manual_uploaded" : "missing");
+  // 创建时正文存在但未提供字数 → 统一在此计算（content 可能为 HTML，剥离后统计）
+  if (body.word_count == null && (body.full_text || body.content)) {
+    const source = body.full_text ?? body.content ?? "";
+    body.word_count = /<[a-z][^>]*>/i.test(source) ? countWordsFromHtml(source) : countWords(source);
+  }
 
   const { data: article, error } = await createArticle(supabase, body);
 

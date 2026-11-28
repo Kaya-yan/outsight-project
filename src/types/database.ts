@@ -679,6 +679,10 @@ export interface Database {
         Args: { cutoff: string };
         Returns: number;
       };
+      increment_crawl_job_counters: {
+        Args: { p_job_id: string; p_fetched_delta?: number; p_new_delta?: number };
+        Returns: undefined;
+      };
     };
     Enums: Record<string, never>;
   };
@@ -723,7 +727,9 @@ export type ArticleStatus =
 export const ARTICLE_STATUS_TRANSITIONS: Record<ArticleStatus, ArticleStatus[]> = {
   "待发现": ["已入库"],
   "已入库": ["已下载全文", "已封存"],
-  "已下载全文": ["已清洗", "已封存"],
+  // 收割机/清洗管道产出的已是净文本，实践中常直接进入编码；
+  // AI 预读也存在 已下载全文→已预读 的直达（见 api/ai/pre-read）。
+  "已下载全文": ["已清洗", "已预读", "待编码", "已封存"],
   "已清洗": ["已预读", "待编码", "已封存"],
   "已预读": ["待编码", "已封存"],
   "待编码": ["编码完成", "已封存"],
