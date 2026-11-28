@@ -1,4 +1,5 @@
 import type { Client } from "./base";
+import { fetchAllPages } from "./base";
 
 export interface DashboardStats {
   totalArticles: number;
@@ -23,25 +24,6 @@ export interface DashboardStats {
   }>;
 }
 
-/**
- * Paginated fetch — bypasses PostgREST max-rows (default 1000).
- * Takes a factory that returns a fresh Supabase query builder each call.
- */
-// eslint-disable-next-line @typescript-eslint/no-explicit-any
-async function fetchAll<T>(factory: () => any): Promise<T[]> {
-  const PAGE = 1000;
-  let offset = 0;
-  const all: T[] = [];
-  while (true) {
-    const { data, error } = await factory().range(offset, offset + PAGE - 1);
-    if (error || !data || data.length === 0) break;
-    all.push(...(data as T[]));
-    if (data.length < PAGE) break;
-    offset += PAGE;
-  }
-  return all;
-}
-
 export async function getDashboardStats(client: Client): Promise<DashboardStats> {
   // Total count uses count:"exact" (server-side, no row limit)
   const { count } = await client
@@ -51,16 +33,16 @@ export async function getDashboardStats(client: Client): Promise<DashboardStats>
 
   // Paginated fetches for aggregation (bypasses PostgREST max-rows)
   const [allStatus, allMedia, allPeriod, allMediaPeriod] = await Promise.all([
-    fetchAll<{ status: string | null }>(() =>
+    fetchAllPages<{ status: string | null }>(() =>
       client.from("articles").select("status").eq("is_archived", false),
     ),
-    fetchAll<{ media: string | null }>(() =>
+    fetchAllPages<{ media: string | null }>(() =>
       client.from("articles").select("media").eq("is_archived", false),
     ),
-    fetchAll<{ period: string | null }>(() =>
+    fetchAllPages<{ period: string | null }>(() =>
       client.from("articles").select("period").eq("is_archived", false).not("period", "is", null),
     ),
-    fetchAll<{ media: string | null; period: string | null }>(() =>
+    fetchAllPages<{ media: string | null; period: string | null }>(() =>
       client.from("articles").select("media, period").eq("is_archived", false).not("period", "is", null),
     ),
   ]);

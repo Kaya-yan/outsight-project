@@ -3,6 +3,7 @@ import { createClient } from "@/lib/supabase/server";
 import { createArticle, updateArticle } from "@/lib/data-access/articles";
 import { isWithinResearchPeriod, autoPeriod } from "@/lib/time-filter";
 import { normalizeUrl, hashUrl } from "@/lib/dedup";
+import { countWords } from "@/lib/word-count";
 import { parseFile } from "@/lib/parsers/adapter";
 import type { CreateArticleInput } from "@/lib/data-access/articles";
 
@@ -26,12 +27,10 @@ export async function POST(request: Request) {
 
     // Unified parser adapter — handles pdf, docx, txt, md, html
     let content: string;
-    let wordCount: number;
     let parserWarnings: string[] = [];
     try {
       const parsed = await parseFile(file);
       content = parsed.plainText;
-      wordCount = parsed.wordCount;
       parserWarnings = parsed.warnings;
       // Use parser-detected metadata as fallbacks
       if (!title && parsed.metadata.title) {
@@ -45,6 +44,9 @@ export async function POST(request: Request) {
     if (!content || content.length < 10) {
       return NextResponse.json({ error: "文件内容为空或过短" }, { status: 400 });
     }
+
+    // 字数口径统一到 countWords（此前沿用解析器的空白分词，与平台其他写路径不一致）
+    const wordCount = countWords(content);
 
     // Time filter
     if (publishDate) {

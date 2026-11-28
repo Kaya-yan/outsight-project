@@ -1,5 +1,6 @@
 import { NextResponse } from "next/server";
 import { createClient } from "@/lib/supabase/server";
+import { fetchAllPages } from "@/lib/data-access/base";
 
 /**
  * POST /api/tools/export
@@ -10,22 +11,6 @@ import { createClient } from "@/lib/supabase/server";
  *  - CSV 转义补齐换行符（此前多行 ai_summary 会撑破行结构），并加 BOM（Excel 直开不乱码）
  *  - JSON 导出默认剥离 content 原始 HTML（体积大头）；需要时传 includeContent: true
  */
-
-// eslint-disable-next-line @typescript-eslint/no-explicit-any
-async function fetchAll(factory: () => any) {
-  const PAGE = 1000;
-  let offset = 0;
-  const all: Array<Record<string, unknown>> = [];
-  while (true) {
-    const { data, error } = await factory().range(offset, offset + PAGE - 1);
-    if (error) throw new Error(error.message);
-    if (!data || data.length === 0) break;
-    all.push(...(data as Array<Record<string, unknown>>));
-    if (data.length < PAGE) break;
-    offset += PAGE;
-  }
-  return all;
-}
 
 function csvEscape(val: unknown): string {
   if (val === null || val === undefined) return "";
@@ -43,56 +28,62 @@ export async function POST(request: Request) {
 
   const { type, media, period, status, includeContent } = await request.json();
 
-  let query = supabase.from("articles").select("*");
-  if (media) query = query.eq("media", media);
-  if (period) query = query.eq("period", period);
-  if (status) query = query.eq("status", status);
-  query = query.eq("is_archived", false);
+  try {
+    let query = supabase.from("articles").select("*");
+    if (media) query = query.eq("media", media);
+    if (period) query = query.eq("period", period);
+    if (status) query = query.eq("status", status);
+    query = query.eq("is_archived", false);
 
-  // 分页拉全，绕开 PostgREST 单请求行数上限
-  const articles = await fetchAll(() => query);
+    // 分页拉全，绕开 PostgREST 单请求行数上限（共享实现见 data-access/base）
+    const articles = await fetchAllPages<Record<string, unknown>>(() => query);
 
-  if (articles.length === 0) {
-    return NextResponse.json({ error: "没有符合条件的语料" }, { status: 400 });
-  }
+    if (articles.length === 0) {
+      return NextResponse.json({ error: "没有符合条件的语料" }, { status: 400 });
+    }
 
-  if (type === "json") {
-    // content 是原始 HTML，体积大头；默认剥离，需要时显式传入 includeContent
-    const rows = includeContent
-      ? articles
-      : articles.map((a) => {
-          const { content: _content, ...rest } = a;
-          void _content;
-          return rest;
-        });
-    return NextResponse.json({
-      data: rows,
-      count: rows.length,
-      exportedAt: new Date().toISOString(),
-      note: includeContent ? undefined : "content 字段（原始 HTML）默认未导出；如需请传 includeContent: true",
+    if (type === "json") {
+      // content 是原始 HTML，体积大头；默认剥离，需要时显式传入 includeContent
+      const rows = includeContent
+        ? articles
+        : articles.map((a) => {
+            const { content: _content, ...rest } = a;
+            void _content;
+            return rest;
+          });
+      return NextResponse.json({
+        data: rows,
+        count: rows.length,
+        exportedAt: new Date().toISOString(),
+        note: includeContent ? undefined : "content 字段（原始 HTML）默认未导出；如需请传 includeContent: true",
+      });
+    }
+
+    // CSV export — metadata
+    const headers = [
+      "id", "title", "media", "period", "status", "publish_date",
+      "word_count", "language", "source_type", "ai_summary", "ai_sentiment",
+      "ai_framework_hint", "url",
+    ];
+
+    const csvRows = [headers.join(",")];
+    for (const a of articles) {
+      const row = headers.map((h) => csvEscape(a[h]));
+      csvRows.push(row.join(","));
+    }
+
+    // BOM：让 Excel 正确识别 UTF-8
+    const csv = "\uFEFF" + csvRows.join("\r\n");
+
+    return new NextResponse(csv, {
+      headers: {
+        "Content-Type": "text/csv; charset=utf-8",
+        "Content-Disposition": `attachment; filename="outsight_export_${new Date().toISOString().split("T")[0]}.csv"`,
+      },
     });
+  } catch (err) {
+    // fetchAllPages 会抛错，此处转 JSON 500
+    console.error(`[Export] 导出失败:`, err);
+    return NextResponse.json({ error: err instanceof Error ? err.message : "导出失败" }, { status: 500 });
   }
-
-  // CSV export — metadata
-  const headers = [
-    "id", "title", "media", "period", "status", "publish_date",
-    "word_count", "language", "source_type", "ai_summary", "ai_sentiment",
-    "ai_framework_hint", "url",
-  ];
-
-  const csvRows = [headers.join(",")];
-  for (const a of articles) {
-    const row = headers.map((h) => csvEscape(a[h]));
-    csvRows.push(row.join(","));
-  }
-
-  // BOM：让 Excel 正确识别 UTF-8
-  const csv = "\uFEFF" + csvRows.join("\r\n");
-
-  return new NextResponse(csv, {
-    headers: {
-      "Content-Type": "text/csv; charset=utf-8",
-      "Content-Disposition": `attachment; filename="outsight_export_${new Date().toISOString().split("T")[0]}.csv"`,
-    },
-  });
 }

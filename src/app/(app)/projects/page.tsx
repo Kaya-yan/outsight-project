@@ -52,6 +52,16 @@ export default function ProjectsPage() {
     fetchArticles();
   }, [fetchArticles]);
 
+  const triggerPreRead = useCallback((articleId: string) => {
+    // 创建/上传成功后显式触发 AI 预读（服务端不再 fire-and-forget，
+    // Vercel serverless 下后台任务会被冻结终止且静默失败）
+    fetch("/api/ai/pre-read", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ articleId }),
+    }).catch(() => {});
+  }, []);
+
   const handleCreate = useCallback(async (data: Record<string, unknown>) => {
     setIsSubmitting(true);
     try {
@@ -66,11 +76,7 @@ export default function ProjectsPage() {
         // Vercel serverless 下后台任务会被冻结终止且静默失败）
         const newId = json?.data?.id as string | undefined;
         if (newId && typeof data.full_text === "string" && data.full_text.trim()) {
-          fetch("/api/ai/pre-read", {
-            method: "POST",
-            headers: { "Content-Type": "application/json" },
-            body: JSON.stringify({ articleId: newId }),
-          }).catch(() => {});
+          triggerPreRead(newId);
         }
         setShowCreate(false);
         fetchArticles();
@@ -81,7 +87,7 @@ export default function ProjectsPage() {
     } finally {
       setIsSubmitting(false);
     }
-  }, [fetchArticles]);
+  }, [fetchArticles, triggerPreRead]);
 
   const handleUpdate = useCallback(async (data: Record<string, unknown>) => {
     if (!editingArticle) return;
@@ -145,8 +151,15 @@ export default function ProjectsPage() {
     }
   }, [fetchArticles]);
 
-  const handleBatchStatusChange = useCallback(async () => {
-    if (!batchStatus || selectedIds.length === 0) return;
+  const formatBatchFailures = (failed: Array<{ title?: string; id?: string; reason?: string }>): string => {
+    const preview = failed
+      .slice(0, 5)
+      .map((f) => `「${f.title || (f.id ?? "").slice(0, 8)}」${f.reason ?? ""}`)
+      .join("\n");
+    return `${failed.length} 篇未能变更：\n${preview}${failed.length > 5 ? `\n…等共 ${failed.length} 篇` : ""}`;
+  };
+
+  const handleBatchStatusChange = useCallback(async () => {    if (!batchStatus || selectedIds.length === 0) return;
     try {
       const res = await fetch("/api/articles/batch", {
         method: "POST",
@@ -159,18 +172,19 @@ export default function ProjectsPage() {
         // 展示部分成功的明细，而不是笼统报错
         let msg = `已更新 ${json.updated ?? 0} 篇`;
         if (failed.length > 0) {
-          const preview = failed
-            .slice(0, 5)
-            .map((f) => `「${f.title || (f.id ?? "").slice(0, 8)}」${f.reason ?? ""}`)
-            .join("\n");
-          msg += `\n\n${failed.length} 篇未能变更：\n${preview}${failed.length > 5 ? `\n…等共 ${failed.length} 篇` : ""}`;
+          msg += formatBatchFailures(failed);
         }
         alert(msg);
         setBatchStatus(null);
         clearSelection();
         fetchArticles();
       } else {
-        alert(json.error ?? "批量操作失败");
+        // 全部失败（400）：同样展示明细而非笼统文案
+        let msg = json.error ?? "批量操作失败";
+        if (failed.length > 0) {
+          msg += "\n\n" + formatBatchFailures(failed);
+        }
+        alert(msg);
       }
     } catch {
       alert("批量操作失败");
@@ -190,11 +204,7 @@ export default function ProjectsPage() {
         // 上传成功 → 由前端显式触发 AI 预读（服务端不再 fire-and-forget）
         const newId = json?.data?.id as string | undefined;
         if (newId) {
-          fetch("/api/ai/pre-read", {
-            method: "POST",
-            headers: { "Content-Type": "application/json" },
-            body: JSON.stringify({ articleId: newId }),
-          }).catch(() => {});
+          triggerPreRead(newId);
         }
         setShowUpload(false);
         fetchArticles();
@@ -207,7 +217,7 @@ export default function ProjectsPage() {
     } finally {
       setIsSubmitting(false);
     }
-  }, [fetchArticles]);
+  }, [fetchArticles, triggerPreRead]);
 
   const totalPages = Math.max(1, Math.ceil(total / pageSize));
   const hasActiveFilters = filters.media || filters.period || filters.status || filters.search;

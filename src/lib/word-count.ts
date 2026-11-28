@@ -22,3 +22,28 @@ export function countWordsFromHtml(html: string | null | undefined): number {
   if (!html) return 0;
   return countWords(html.replace(/<[^>]*>/g, " "));
 }
+
+const HTML_TAG_RE = /<[^>]*>/;
+
+export function looksLikeHtml(text: string | null | undefined): boolean {
+  return Boolean(text && HTML_TAG_RE.test(text));
+}
+
+/** 正文字数：自动识别 HTML（content 常为原始 HTML） */
+export function countWordsAuto(text: string | null | undefined): number {
+  if (!text) return 0;
+  return looksLikeHtml(text) ? countWordsFromHtml(text) : countWords(text);
+}
+
+/** 「实际有正文」判定：full_text 非空，或 content 剥离 HTML 后非空 */
+export function hasUsableText(text: {
+  full_text?: string | null;
+  content?: string | null;
+}): boolean {
+  if (text.full_text && text.full_text.trim().length > 0) return true;
+  if (text.content && text.content.replace(HTML_TAG_RE, " ").trim().length > 0) return true;
+  return false;
+}
+
+/** 正文被认可为"已补全文"的最小长度（与迁移 0012 的 SQL 阈值保持一致） */
+export const MIN_FULL_TEXT_CHARS = 200;

@@ -27,6 +27,27 @@ export type QueryResult<T> = {
 };
 
 /**
+ * Paginated fetch — bypasses PostgREST max-rows (default 1000).
+ * Takes a factory that returns a fresh Supabase query builder each call.
+ * 共享实现（此前 analytics/dashboard/export/completion-stats 各有一份拷贝）。
+ */
+// eslint-disable-next-line @typescript-eslint/no-explicit-any
+export async function fetchAllPages<T>(factory: () => any): Promise<T[]> {
+  const PAGE = 1000;
+  let offset = 0;
+  const all: T[] = [];
+  while (true) {
+    const { data, error } = await factory().range(offset, offset + PAGE - 1);
+    if (error) throw new Error(error.message ?? String(error));
+    if (!data || data.length === 0) break;
+    all.push(...(data as T[]));
+    if (data.length < PAGE) break;
+    offset += PAGE;
+  }
+  return all;
+}
+
+/**
  * Typed insert helper. Works around Supabase JS client PostgrestFilterBuilder
  * type inference edge case where Insert generic resolves to never[].
  */

@@ -1,31 +1,23 @@
 import { NextResponse } from "next/server";
 import { createClient } from "@/lib/supabase/server";
 import { listRounds } from "@/lib/data-access/dual-coding-rounds";
-
-/**
- * Paginated fetch — bypasses PostgREST max-rows (default 1000).
- * Takes a factory that returns a fresh Supabase query builder each call.
- */
-// eslint-disable-next-line @typescript-eslint/no-explicit-any
-async function fetchAll<T>(factory: () => any): Promise<T[]> {
-  const PAGE = 1000;
-  let offset = 0;
-  const all: T[] = [];
-  while (true) {
-    const { data, error } = await factory().range(offset, offset + PAGE - 1);
-    if (error || !data || data.length === 0) break;
-    all.push(...(data as T[]));
-    if (data.length < PAGE) break;
-    offset += PAGE;
-  }
-  return all;
-}
+import { fetchAllPages } from "@/lib/data-access/base";
 
 export async function GET() {
   const supabase = await createClient();
   const { data: { user } } = await supabase.auth.getUser();
   if (!user) return NextResponse.json({ error: "未登录" }, { status: 401 });
 
+  try {
+    return await buildAnalytics(supabase);
+  } catch (err) {
+    // fetchAllPages 会抛错（此前本地实现静默断页），此处转 JSON 500
+    console.error(`[Analytics] 统计失败:`, err);
+    return NextResponse.json({ error: err instanceof Error ? err.message : "统计失败" }, { status: 500 });
+  }
+}
+
+async function buildAnalytics(supabase: Awaited<ReturnType<typeof createClient>>) {
   // Parallel queries: count uses server-side count:"exact", data uses paginated fetch
   const [
     annotationsCountRes,
@@ -36,15 +28,15 @@ export async function GET() {
     allNodes,
   ] = await Promise.all([
     supabase.from("annotations").select("id", { count: "exact", head: true }),
-    fetchAll<{ node_id: string; coder_id: string; article_id: string }>(() =>
+    fetchAllPages<{ node_id: string; coder_id: string; article_id: string }>(() =>
       supabase.from("annotations").select("node_id, coder_id, article_id"),
     ),
     supabase.from("articles").select("id", { count: "exact", head: true }).eq("is_archived", false),
-    fetchAll<{ media: string | null; period: string | null; status: string | null }>(() =>
+    fetchAllPages<{ media: string | null; period: string | null; status: string | null }>(() =>
       supabase.from("articles").select("media, period, status").eq("is_archived", false),
     ),
     listRounds(supabase, { page: 1, pageSize: 1000 }), // 默认分页只有 20 条，会把轮次统计截断
-    fetchAll<{ id: string; label: string }>(() =>
+    fetchAllPages<{ id: string; label: string }>(() =>
       supabase.from("coding_nodes").select("id, label"),
     ),
   ]);

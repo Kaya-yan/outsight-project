@@ -1,4 +1,5 @@
 import { NextResponse } from "next/server";
+import { createClient } from "@/lib/supabase/server";
 import { callLLMStream } from "@/lib/ai/llm-client";
 
 const DICT_URL = "https://api.dictionaryapi.dev/api/v2/entries/en";
@@ -66,7 +67,7 @@ function classifyPhonetics(phonetics: DictPhonetic[]): PhoneticsResult {
   return { uk, us };
 }
 
-// ── MiMo: translate definitions & examples to Chinese ──
+// ── LLM: translate definitions & examples to Chinese ──
 async function translateDefinitions(
   definitionsByPos: Record<string, string[]>,
   examples: string[],
@@ -112,6 +113,10 @@ Output format:
 }
 
 export async function POST(request: Request) {
+  const supabase = await createClient();
+  const { data: { user } } = await supabase.auth.getUser();
+  if (!user) return NextResponse.json({ error: "未登录" }, { status: 401 });
+
   try {
     const { word } = await request.json();
     if (!word || typeof word !== "string" || word.length > 50) {
@@ -162,7 +167,7 @@ export async function POST(request: Request) {
       }
     }
 
-    // 4. Translate definitions & examples to Chinese via MiMo
+    // 4. Translate definitions & examples to Chinese via LLM
     const apiKey = process.env.DEEPSEEK_API_KEY;
     let definitionsZh: Record<string, string[]> = {};
     let examplesZh: string[] = [];

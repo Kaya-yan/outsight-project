@@ -107,6 +107,9 @@ async function insertArticles(
 
 export async function POST(request: Request) {
   const supabase = await createClient();
+  const { data: { user } } = await supabase.auth.getUser();
+  if (!user) return NextResponse.json({ error: "未登录" }, { status: 401 });
+
 
   let jobId: string;
   try {

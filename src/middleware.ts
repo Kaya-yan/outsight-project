@@ -34,10 +34,22 @@ export async function middleware(request: NextRequest) {
   const isAuthPage = pathname.startsWith("/login") || pathname.startsWith("/access");
   const isAuthCallback = pathname.startsWith("/auth/callback");
   const isApiRoute = pathname.startsWith("/api/");
+  const isAuthApi = pathname.startsWith("/api/auth/");
   const isStatic = pathname.startsWith("/_next") || pathname.startsWith("/favicon") || pathname.startsWith("/fonts");
 
   // Allow auth callback and static files to pass through
-  if (isAuthCallback || isApiRoute || isStatic) {
+  if (isAuthCallback || isStatic) {
+    return supabaseResponse;
+  }
+
+  // API routes require a session. 此前整个 /api/* 被一刀切豁免，
+  // 采集与 AI 代理端点对匿名开放（见 security_best_practices_report.md C-01/C-02）。
+  // 登录/登出（/api/auth/*）是入口自身，保持公开。
+  if (isApiRoute) {
+    if (isAuthApi) return supabaseResponse;
+    if (!user) {
+      return NextResponse.json({ error: "未登录" }, { status: 401 });
+    }
     return supabaseResponse;
   }
 

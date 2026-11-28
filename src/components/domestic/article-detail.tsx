@@ -347,7 +347,7 @@ const DIM_LABELS: Record<string, string> = {
 
 type DetailTab = "ai" | "linguistic";
 
-// Feature flag: hide AI 8-dimension analysis until MiMo API content policy is resolved
+// Feature flag: hide AI 8-dimension analysis until LLM API content policy is resolved
 const SHOW_DOMESTIC_AI_ANALYSIS = false;
 
 export function ArticleDetail() {

@@ -44,9 +44,16 @@ export async function POST(request: Request) {
   }
 
   if (failed.length > 0) {
+    // 部分成功 → 200 带明细；全部失败 → 400 带 error + 明细（符合 api-conventions 错误格式）
+    if (failed.length === articleIds.length) {
+      return NextResponse.json(
+        { error: "所有语料均无法变更该状态", failed },
+        { status: 400 },
+      );
+    }
     return NextResponse.json(
       { success: true, updated, failed, message: `${updated} 篇已更新，${failed.length} 篇未能变更` },
-      { status: failed.length === articleIds.length ? 400 : 200 },
+      { status: 200 },
     );
   }
 

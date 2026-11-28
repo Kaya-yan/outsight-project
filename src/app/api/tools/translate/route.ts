@@ -1,8 +1,13 @@
 import { NextResponse } from "next/server";
+import { createClient } from "@/lib/supabase/server";
 
 const TRANSLATE_URL = "https://translate.argosopentech.com/translate";
 
 export async function POST(request: Request) {
+  const supabase = await createClient();
+  const { data: { user } } = await supabase.auth.getUser();
+  if (!user) return NextResponse.json({ error: "未登录" }, { status: 401 });
+
   try {
     const { q, source, target } = await request.json();
     if (!q || typeof q !== "string" || q.length > 5000) {

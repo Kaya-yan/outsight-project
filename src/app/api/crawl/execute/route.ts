@@ -96,6 +96,9 @@ async function queryGdeltAllOutlets(query: string, timespan: string, sourceLabel
 export async function POST(request: Request) {
   let jobId: string | null = null;
   const supabase = await createClient();
+  const { data: { user } } = await supabase.auth.getUser();
+  if (!user) return NextResponse.json({ error: "未登录" }, { status: 401 });
+
 
   try {
     const body = await request.json();

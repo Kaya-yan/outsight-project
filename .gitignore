@@ -36,3 +36,6 @@ next-env.d.ts
 # 未发表研究材料（含语料数据集，不进公开仓库）
 /中期检查材料/
 /.uploads/
+
+# 安全审查报告（含漏洞细节，公开仓库不得提交）
+security_best_practices_report.md
