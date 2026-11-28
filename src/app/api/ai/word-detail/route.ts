@@ -1,5 +1,5 @@
 import { NextResponse } from "next/server";
-import { callLLMStream } from "@/lib/ai/mimo-client";
+import { callLLMStream } from "@/lib/ai/llm-client";
 
 const DICT_URL = "https://api.dictionaryapi.dev/api/v2/entries/en";
 

@@ -3,7 +3,7 @@
  * Each dimension has a specific theoretical grounding and operational definition.
  */
 
-import { callLLMStream, type LLMResult } from "@/lib/ai/mimo-client";
+import { callLLMStream, type LLMResult } from "@/lib/ai/llm-client";
 
 async function callLLM(systemPrompt: string, userPrompt: string, maxTokens = 512): Promise<LLMResult> {
   return callLLMStream(systemPrompt, userPrompt, { maxTokens, timeoutMs: 45000 });

@@ -1,5 +1,5 @@
 import { NextResponse } from "next/server";
-import { callLLMStream } from "@/lib/ai/mimo-client";
+import { callLLMStream } from "@/lib/ai/llm-client";
 
 const TRANSLATION_SYSTEM_PROMPT = `You are an academic translation expert specializing in discourse analysis and media studies. Translate the given English news text into Chinese with the following requirements:
 

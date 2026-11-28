@@ -1,5 +1,5 @@
 import { NextResponse } from "next/server";
-import { callLLMStream } from "@/lib/ai/mimo-client";
+import { callLLMStream } from "@/lib/ai/llm-client";
 
 export async function POST(request: Request) {
   const { systemPrompt, userInput } = await request.json();

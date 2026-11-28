@@ -61,31 +61,23 @@ export async function advanceBatch(
   });
 }
 
-/** Increment total_fetched count atomically. Call after each batch discovers articles. */
-export async function addFetchedCount(
+/**
+ * Atomically increment crawl job counters in a single SQL statement.
+ * Uses the increment_crawl_job_counters RPC (migration 0011) instead of a
+ * read-modify-write round trip, which could lose counts under concurrency.
+ */
+export async function addCrawlJobCounts(
   client: Client,
   jobId: string,
-  count: number,
+  counts: { fetchedDelta?: number; newDelta?: number },
 ): Promise<void> {
-  // Read current, add, write back
-  const { data } = await getCrawlJob(client, jobId);
-  if (data) {
-    await updateCrawlJob(client, jobId, {
-      total_fetched: (data.total_fetched ?? 0) + count,
-    });
-  }
-}
-
-/** Increment total_new count atomically. Call after each batch inserts articles. */
-export async function addInsertedCount(
-  client: Client,
-  jobId: string,
-  count: number,
-): Promise<void> {
-  const { data } = await getCrawlJob(client, jobId);
-  if (data) {
-    await updateCrawlJob(client, jobId, {
-      total_new: (data.total_new ?? 0) + count,
-    });
-  }
+  const { fetchedDelta = 0, newDelta = 0 } = counts;
+  if (fetchedDelta === 0 && newDelta === 0) return;
+  // @ts-expect-error - Supabase RPC type inference for custom functions
+  const result = await client.rpc("increment_crawl_job_counters", {
+    p_job_id: jobId,
+    p_fetched_delta: fetchedDelta,
+    p_new_delta: newDelta,
+  });
+  if (result.error) throw new Error(`[CrawlJobs] 计数器原子递增失败: ${result.error.message}`);
 }

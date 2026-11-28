@@ -1,7 +1,7 @@
 import { NextResponse } from "next/server";
 import { createClient } from "@/lib/supabase/server";
 import { createArticle } from "@/lib/data-access/articles";
-import { getCrawlJob, updateCrawlJob, advanceBatch, addFetchedCount, addInsertedCount } from "@/lib/data-access/crawl-jobs";
+import { getCrawlJob, updateCrawlJob, advanceBatch, addCrawlJobCounts } from "@/lib/data-access/crawl-jobs";
 import { fetchRssArticles } from "@/lib/rss-parser";
 import { fetchNewsApiArticles } from "@/lib/newsapi-client";
 import { batchGuardCheck } from "@/lib/insert-guard";
@@ -221,9 +221,10 @@ export async function POST(request: Request) {
     batch.status = "done";
     batches[nextIdx] = batch;
 
-    // Update job counters
-    if (discovered > 0) await addFetchedCount(supabase, jobId, discovered);
-    if (inserted > 0) await addInsertedCount(supabase, jobId, inserted);
+    // Update job counters (single atomic RPC)
+    if (discovered > 0 || inserted > 0) {
+      await addCrawlJobCounts(supabase, jobId, { fetchedDelta: discovered, newDelta: inserted });
+    }
 
     // Advance to next batch
     await advanceBatch(supabase, jobId, nextIdx, batchTotal);

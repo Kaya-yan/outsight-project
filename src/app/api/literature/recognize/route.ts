@@ -1,6 +1,6 @@
 import { NextResponse } from "next/server";
 import { createClient } from "@/lib/supabase/server";
-import { callLLMStream } from "@/lib/ai/mimo-client";
+import { callLLMStream } from "@/lib/ai/llm-client";
 
 const SYSTEM_PROMPT = `You are a research literature parser. Extract structured metadata from raw reading notes text.
 Return ONLY valid JSON with these fields (use null for missing, empty array for no items):

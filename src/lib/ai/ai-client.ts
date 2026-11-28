@@ -1,5 +1,5 @@
 import { z } from "zod";
-import { callLLMStream } from "@/lib/ai/mimo-client";
+import { callLLMStream } from "@/lib/ai/llm-client";
 
 const sentimentSchema = z.object({
   sentiment: z.enum(["positive", "negative", "neutral"]),
