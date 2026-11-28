@@ -4,6 +4,7 @@ import { getArticleById, updateArticle, deleteArticle } from "@/lib/data-access/
 import { getProfileById } from "@/lib/data-access/profiles";
 import { ARTICLE_STATUS_TRANSITIONS, type ArticleStatus } from "@/types/database";
 import { countWords, countWordsFromHtml } from "@/lib/word-count";
+import { normalizeUrl, hashUrl } from "@/lib/dedup";
 
 export async function GET(
   _request: Request,
@@ -19,6 +20,17 @@ export async function GET(
   return NextResponse.json({ data });
 }
 
+/**
+ * PATCH 可更新字段白名单：此前 body 直通数据库，登录用户可越权改写
+ * created_by / is_archived / url_hash 等敏感字段。
+ */
+const PATCH_WHITELIST = new Set([
+  "title", "title_zh", "url", "source", "media", "source_type",
+  "publish_date", "period", "language", "author", "abstract",
+  "full_text", "full_text_status", "content", "word_count",
+  "keywords", "keyword_combo", "region", "status", "metadata",
+]);
+
 export async function PATCH(
   request: Request,
   { params }: { params: { id: string } },
@@ -28,7 +40,21 @@ export async function PATCH(
   if (!user) return NextResponse.json({ error: "未登录" }, { status: 401 });
 
   const { id } = params;
-  const body = await request.json();
+  const rawBody = await request.json();
+  const body: Record<string, unknown> = {};
+  for (const k of Object.keys(rawBody)) {
+    if (PATCH_WHITELIST.has(k)) body[k] = rawBody[k];
+  }
+  if (Object.keys(body).length === 0) {
+    return NextResponse.json({ error: "没有可更新的字段" }, { status: 400 });
+  }
+
+  // URL 变更时重算 url_hash（否则去重防线对编辑后的 URL 失明）
+  if (typeof body.url === "string" && body.url.trim()) {
+    const newUrl = body.url.trim();
+    body.url = newUrl;
+    body.url_hash = hashUrl(normalizeUrl(newUrl));
+  }
 
   // Validate status transition if status is being changed
   if (body.status) {

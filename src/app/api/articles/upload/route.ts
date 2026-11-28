@@ -4,7 +4,6 @@ import { createArticle, updateArticle } from "@/lib/data-access/articles";
 import { isWithinResearchPeriod, autoPeriod } from "@/lib/time-filter";
 import { normalizeUrl, hashUrl } from "@/lib/dedup";
 import { parseFile } from "@/lib/parsers/adapter";
-import { runPreReadPipeline } from "@/lib/ai/pre-read-pipeline";
 import type { CreateArticleInput } from "@/lib/data-access/articles";
 
 export async function POST(request: Request) {
@@ -82,21 +81,16 @@ export async function POST(request: Request) {
       return NextResponse.json({ error: "创建失败" }, { status: 500 });
     }
 
-    // ── Auto-processing pipeline (fire in background) ──
-    // Step 1: Mark as cleaned immediately
+    // 状态置已清洗；AI 预读由前端上传成功后显式调用 /api/ai/pre-read 触发
+    // （此前 fire-and-forget 在 Vercel serverless 下可能被冻结终止且静默失败）
     await updateArticle(supabase, article.id, { status: "已清洗" });
-
-    // Step 2: Trigger AI pre-read asynchronously (don't block response)
-    runPreReadPipeline(supabase, article.id, content).catch(() => {
-      // Pipeline failure is non-blocking; article remains at 已清洗
-    });
 
     return NextResponse.json({
       success: true,
       data: article,
       wordCount,
       parserWarnings: parserWarnings.length > 0 ? parserWarnings : undefined,
-      message: `语料已入库，共 ${wordCount} 词。后台正在执行 AI 预读分析...`,
+      message: `语料已入库，共 ${wordCount} 词。可在编码页触发 AI 预读分析。`,
     }, { status: 201 });
   } catch {
     return NextResponse.json({ error: "文件解析失败" }, { status: 400 });

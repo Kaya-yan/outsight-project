@@ -22,6 +22,29 @@ export async function runPreReadPipeline(
   articleId: string,
   content: string,
 ) {
+  try {
+    await runPipeline(supabase, articleId, content);
+  } catch (err) {
+    // 失败留痕：此前 fire-and-forget + 静默吞错，文章停在已清洗且无任何失败痕迹
+    console.error(`[PreRead] 文章 ${articleId} 预读失败:`, err);
+    try {
+      const { data: art } = await getArticleById(supabase, articleId);
+      await updateArticle(supabase, articleId, {
+        metadata: mergeMetadata(art?.metadata as Record<string, unknown> | null | undefined, {
+          pre_read_error: String(err instanceof Error ? err.message : err).slice(0, 500),
+          pre_read_error_at: new Date().toISOString(),
+        }),
+      });
+    } catch { /* 留痕失败则仅保留日志 */ }
+    throw err;
+  }
+}
+
+async function runPipeline(
+  supabase: Awaited<ReturnType<typeof createClient>>,
+  articleId: string,
+  content: string,
+) {
   const [
     summary, summaryZhResult, sentiment, framework,
     terms, linguistic, narrative, sources, tone,

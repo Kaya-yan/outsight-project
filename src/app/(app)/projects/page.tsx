@@ -61,6 +61,17 @@ export default function ProjectsPage() {
         body: JSON.stringify(data),
       });
       if (res.ok) {
+        const json = await res.json();
+        // 创建成功且有正文 → 由前端显式触发 AI 预读（服务端不再 fire-and-forget，
+        // Vercel serverless 下后台任务会被冻结终止且静默失败）
+        const newId = json?.data?.id as string | undefined;
+        if (newId && typeof data.full_text === "string" && data.full_text.trim()) {
+          fetch("/api/ai/pre-read", {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({ articleId: newId }),
+          }).catch(() => {});
+        }
         setShowCreate(false);
         fetchArticles();
       } else {
@@ -175,6 +186,16 @@ export default function ProjectsPage() {
       if (meta?.media) formData.append("media", meta.media);
       const res = await fetch("/api/articles/upload", { method: "POST", body: formData });
       if (res.ok) {
+        const json = await res.json().catch(() => ({}));
+        // 上传成功 → 由前端显式触发 AI 预读（服务端不再 fire-and-forget）
+        const newId = json?.data?.id as string | undefined;
+        if (newId) {
+          fetch("/api/ai/pre-read", {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({ articleId: newId }),
+          }).catch(() => {});
+        }
         setShowUpload(false);
         fetchArticles();
       } else {

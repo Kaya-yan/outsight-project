@@ -3,7 +3,6 @@ import { createClient } from "@/lib/supabase/server";
 import { listArticles, createArticle, updateArticle } from "@/lib/data-access/articles";
 import { isWithinResearchPeriod, autoPeriod } from "@/lib/time-filter";
 import { normalizeUrl, hashUrl } from "@/lib/dedup";
-import { runPreReadPipeline } from "@/lib/ai/pre-read-pipeline";
 import { countWordsFromHtml, countWords } from "@/lib/word-count";
 import type { CreateArticleInput } from "@/lib/data-access/articles";
 
@@ -97,15 +96,16 @@ export async function POST(request: Request) {
     return NextResponse.json({ error: msg }, { status: 500 });
   }
 
-  // If content was provided, trigger AI pre-read pipeline (fire-and-forget)
+  // 正文齐全 → 状态置已清洗；AI 预读由前端创建成功后显式调用
+  // /api/ai/pre-read 触发（此前此处 fire-and-forget 在 Vercel serverless
+  // 下可能被冻结终止且静默失败，已移除）
   if (body.content && body.content.length > 50) {
     await updateArticle(supabase, article.id, { status: "已清洗" });
-    runPreReadPipeline(supabase, article.id, body.content).catch(() => {});
   }
 
   return NextResponse.json({
     success: true,
     data: article,
-    message: body.content ? "语料已创建，后台正在执行 AI 预读分析..." : "语料已创建",
+    message: body.content ? "语料已创建（可在编码页触发 AI 预读）" : "语料已创建",
   }, { status: 201 });
 }
