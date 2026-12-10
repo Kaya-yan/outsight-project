@@ -597,6 +597,28 @@ export interface Database {
           review_status?: "not_reviewed" | "pending" | "accepted" | "modified" | "rejected";
         };
       };
+      coding_sample: {
+        Relationships: [{ foreignKeyName: "coding_sample_article_id_fkey", columns: ["article_id"], referencedRelation: "articles", referencedColumns: ["id"] }];
+        Row: {
+          id: string;
+          article_id: string;
+          stratum: string | null;
+          selected_by: string | null;
+          note: string | null;
+          created_at: string;
+        };
+        Insert: {
+          id?: string;
+          article_id: string;
+          stratum?: string | null;
+          selected_by?: string | null;
+          note?: string | null;
+        };
+        Update: {
+          stratum?: string | null;
+          note?: string | null;
+        };
+      };
       dual_coding_rounds: {
         Relationships: [];
         Row: {

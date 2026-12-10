@@ -339,6 +339,12 @@ export default function AiCodingPage() {
                       <Button size="sm" variant="outline" className="h-7 text-[11px]" onClick={() => reviewAction(row, "reject")}>
                         转人工
                       </Button>
+                      <a
+                        href={`/coding/manual/${row.articleId}`}
+                        className="h-7 inline-flex items-center rounded-md border border-[#E2E5E9] px-2 text-[11px] text-[#4A90A4] hover:bg-[#F0F2F5]"
+                      >
+                        人工编码
+                      </a>
                     </div>
                   </div>
                 </div>
