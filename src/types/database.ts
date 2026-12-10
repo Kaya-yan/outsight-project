@@ -2,6 +2,7 @@ export interface Database {
   public: {
     Tables: {
       profiles: {
+        Relationships: [];
         Row: {
           id: string;
           username: string;
@@ -40,6 +41,7 @@ export interface Database {
         };
       };
       coding_frameworks: {
+        Relationships: [];
         Row: {
           id: string;
           name: string;
@@ -69,6 +71,7 @@ export interface Database {
         };
       };
       coding_nodes: {
+        Relationships: [];
         Row: {
           id: string;
           framework_id: string;
@@ -119,6 +122,7 @@ export interface Database {
         };
       };
       articles: {
+        Relationships: [];
         Row: {
           id: string;
           title: string;
@@ -220,6 +224,7 @@ export interface Database {
         };
       };
       annotations: {
+        Relationships: [];
         Row: {
           id: string;
           article_id: string;
@@ -266,6 +271,7 @@ export interface Database {
         };
       };
       assignments: {
+        Relationships: [];
         Row: {
           id: string;
           article_id: string;
@@ -298,6 +304,7 @@ export interface Database {
         };
       };
       collection_logs: {
+        Relationships: [];
         Row: {
           id: string;
           batch_id: string;
@@ -331,6 +338,7 @@ export interface Database {
         };
       };
       activity_logs: {
+        Relationships: [{ foreignKeyName: "activity_logs_user_id_fkey", columns: ["user_id"], referencedRelation: "profiles", referencedColumns: ["id"] }];
         Row: {
           id: string;
           user_id: string;
@@ -355,6 +363,7 @@ export interface Database {
         Update: Record<string, unknown>;
       };
       ai_queue: {
+        Relationships: [];
         Row: {
           id: string;
           job_type: "summarize" | "classify" | "sentiment" | "extract_entities" | "suggest_codes" | "translate" | "qa";
@@ -393,6 +402,7 @@ export interface Database {
         };
       };
       ai_prompts: {
+        Relationships: [];
         Row: {
           id: string;
           name: string;
@@ -436,6 +446,7 @@ export interface Database {
         };
       };
       crawl_jobs: {
+        Relationships: [];
         Row: {
           id: string;
           status: "pending" | "running" | "partial_complete" | "completed" | "failed" | "timeout";
@@ -475,7 +486,119 @@ export interface Database {
           triggered_by?: string | null;
         };
       };
+      coding_attributes: {
+        Relationships: [];
+        Row: {
+          id: string;
+          group_code: "issue" | "source" | "evaluation" | "strategy";
+          code: string;
+          label: string;
+          definition: string | null;
+          sort_order: number;
+          is_active: boolean;
+          created_at: string;
+        };
+        Insert: {
+          id?: string;
+          group_code: "issue" | "source" | "evaluation" | "strategy";
+          code: string;
+          label: string;
+          definition?: string | null;
+          sort_order?: number;
+          is_active?: boolean;
+        };
+        Update: {
+          label?: string;
+          definition?: string | null;
+          sort_order?: number;
+          is_active?: boolean;
+        };
+      };
+      article_frames: {
+        Relationships: [];
+        Row: {
+          id: string;
+          article_id: string;
+          coder_id: string | null;
+          framework_id: string;
+          node_id: string;
+          source: "ai" | "human";
+          confidence: number | null;
+          model: string | null;
+          prompt_version: string | null;
+          evidence: Record<string, unknown>;
+          review_status: "not_reviewed" | "pending" | "accepted" | "modified" | "rejected";
+          reviewed_by: string | null;
+          reviewed_at: string | null;
+          note: string | null;
+          created_at: string;
+          updated_at: string;
+        };
+        Insert: {
+          id?: string;
+          article_id: string;
+          coder_id?: string | null;
+          framework_id: string;
+          node_id: string;
+          source: "ai" | "human";
+          confidence?: number | null;
+          model?: string | null;
+          prompt_version?: string | null;
+          evidence?: Record<string, unknown>;
+          review_status?: "not_reviewed" | "pending" | "accepted" | "modified" | "rejected";
+          reviewed_by?: string | null;
+          reviewed_at?: string | null;
+          note?: string | null;
+        };
+        Update: {
+          coder_id?: string | null;
+          framework_id?: string;
+          node_id?: string;
+          source?: "ai" | "human";
+          confidence?: number | null;
+          model?: string | null;
+          prompt_version?: string | null;
+          evidence?: Record<string, unknown>;
+          review_status?: "not_reviewed" | "pending" | "accepted" | "modified" | "rejected";
+          reviewed_by?: string | null;
+          reviewed_at?: string | null;
+          note?: string | null;
+        };
+      };
+      article_attributes: {
+        Relationships: [];
+        Row: {
+          id: string;
+          article_id: string;
+          coder_id: string | null;
+          attribute_id: string;
+          source: "ai" | "human";
+          is_primary: boolean;
+          confidence: number | null;
+          review_status: "not_reviewed" | "pending" | "accepted" | "modified" | "rejected";
+          created_at: string;
+        };
+        Insert: {
+          id?: string;
+          article_id: string;
+          coder_id?: string | null;
+          attribute_id: string;
+          source: "ai" | "human";
+          is_primary?: boolean;
+          confidence?: number | null;
+          review_status?: "not_reviewed" | "pending" | "accepted" | "modified" | "rejected";
+        };
+        Update: {
+          coder_id?: string | null;
+          attribute_id?: string;
+          source?: "ai" | "human";
+          is_primary?: boolean;
+          confidence?: number | null;
+          review_status?: "not_reviewed" | "pending" | "accepted" | "modified" | "rejected";
+        };
+      };
       dual_coding_rounds: {
+        Relationships: [];
         Row: {
           id: string;
           article_id: string;
@@ -509,6 +632,7 @@ export interface Database {
         };
       };
       coding_tasks: {
+        Relationships: [];
         Row: {
           id: string;
           article_id: string;
@@ -564,6 +688,7 @@ export interface Database {
         };
       };
       literature_notes: {
+        Relationships: [{ foreignKeyName: "literature_notes_author_id_fkey", columns: ["author_id"], referencedRelation: "profiles", referencedColumns: ["id"] }];
         Row: {
           id: string;
           title: string;
@@ -636,6 +761,7 @@ export interface Database {
         };
       };
       literature_comments: {
+        Relationships: [{ foreignKeyName: "literature_comments_author_id_fkey", columns: ["author_id"], referencedRelation: "profiles", referencedColumns: ["id"] }, { foreignKeyName: "literature_comments_note_id_fkey", columns: ["note_id"], referencedRelation: "literature_notes", referencedColumns: ["id"] }];
         Row: {
           id: string;
           note_id: string;
@@ -657,6 +783,7 @@ export interface Database {
         };
       };
       literature_reactions: {
+        Relationships: [];
         Row: {
           id: string;
           note_id: string;

@@ -177,7 +177,14 @@ export default function CodingPage() {
         </div>
 
         {/* Tab switcher */}
-        <div className="flex rounded-md overflow-hidden border border-[#E2E5E9]">
+        <div className="flex items-center gap-2">
+          <a
+            href="/coding/ai"
+            className="h-8 inline-flex items-center rounded-md border border-[#4A90A4] px-3 text-xs text-[#4A90A4] hover:bg-[#4A90A4]/10"
+          >
+            AI 批量编码 / 复核
+          </a>
+          <div className="flex rounded-md overflow-hidden border border-[#E2E5E9]">
           <button
             type="button"
             onClick={() => setTab("my_tasks")}
@@ -204,6 +211,7 @@ export default function CodingPage() {
               任务管理
             </button>
           )}
+          </div>
         </div>
       </div>
 

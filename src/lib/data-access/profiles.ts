@@ -19,7 +19,7 @@ export async function getProfileByUsername(client: Client, username: string): Pr
 
 export async function listProfiles(client: Client, opts?: { role?: string }) {
   let query = client.from("profiles").select("*");
-  if (opts?.role) query = query.eq("role", opts.role);
+  if (opts?.role) query = query.eq("role", opts.role as "admin" | "lead_researcher" | "researcher" | "coder" | "viewer");
   const { data, error } = await query;
   return { data, error };
 }

@@ -37,5 +37,9 @@ next-env.d.ts
 /中期检查材料/
 /.uploads/
 
+# 编码手册原始材料（未发表，不进公开仓库；结构化数据见 scripts/codebook-data.mjs）
+/编码手册.docx
+/编码体系总览图.pdf
+
 # 安全审查报告（含漏洞细节，公开仓库不得提交）
 security_best_practices_report.md

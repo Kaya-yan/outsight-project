@@ -21,7 +21,7 @@ export interface LLMResult {
 export async function callLLMStream(
   systemPrompt: string,
   userPrompt: string,
-  opts?: { maxTokens?: number; timeoutMs?: number },
+  opts?: { maxTokens?: number; timeoutMs?: number; json?: boolean; temperature?: number },
 ): Promise<LLMResult> {
   if (!API_KEY) {
     console.error(`${LOG_PREFIX} API key not configured`);
@@ -30,8 +30,9 @@ export async function callLLMStream(
 
   const maxTokens = opts?.maxTokens ?? 512;
   const timeoutMs = opts?.timeoutMs ?? 45000;
+  const temperature = opts?.temperature;
 
-  console.log(`${LOG_PREFIX} Request: model=${MODEL}, maxTokens=${maxTokens}, timeout=${timeoutMs}ms, systemLen=${systemPrompt.length}, userLen=${userPrompt.length}`);
+  console.log(`${LOG_PREFIX} Request: model=${MODEL}, maxTokens=${maxTokens}, timeout=${timeoutMs}ms, json=${opts?.json ? 1 : 0}, systemLen=${systemPrompt.length}, userLen=${userPrompt.length}`);
 
   for (let attempt = 0; attempt < 3; attempt++) {
     try {
@@ -45,6 +46,8 @@ export async function callLLMStream(
         body: JSON.stringify({
           model: MODEL,
           max_tokens: maxTokens,
+          ...(temperature !== undefined ? { temperature } : {}),
+          ...(opts?.json ? { response_format: { type: "json_object" } } : {}),
           messages: [
             { role: "system", content: systemPrompt },
             { role: "user", content: userPrompt },

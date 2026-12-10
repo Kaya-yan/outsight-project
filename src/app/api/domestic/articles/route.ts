@@ -33,7 +33,7 @@ export async function GET(request: Request) {
   if (dateTo) query = query.lte("publish_date", dateTo);
 
   const sourceType = searchParams.get("sourceType");
-  if (sourceType) query = query.eq("source_type", sourceType);
+  if (sourceType) query = query.eq("source_type", sourceType as "mainstream_media" | "social_media" | "academic_journal" | "government" | "other");
 
   const search = searchParams.get("search");
   if (search) {

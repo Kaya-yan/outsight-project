@@ -35,15 +35,15 @@ export async function listArticles(
     query = query.neq("source", "domestic_media");
   }
   if (opts?.media) query = query.eq("media", opts.media);
-  if (opts?.sourceType) query = query.eq("source_type", opts.sourceType);
-  if (opts?.language) query = query.eq("language", opts.language);
+  if (opts?.sourceType) query = query.eq("source_type", opts.sourceType as NonNullable<Article["source_type"]>);
+  if (opts?.language) query = query.eq("language", opts.language as NonNullable<Article["language"]>);
   if (opts?.isArchived !== undefined) query = query.eq("is_archived", opts.isArchived);
   if (opts?.status) query = query.eq("status", opts.status);
   if (opts?.period) query = query.eq("period", opts.period);
   if (opts?.createdBy) query = query.eq("created_by", opts.createdBy);
 
   if (opts?.fullTextStatus && opts.fullTextStatus.length > 0) {
-    query = query.in("full_text_status", opts.fullTextStatus);
+    query = query.in("full_text_status", opts.fullTextStatus as NonNullable<Article["full_text_status"]>[]);
   }
 
   if (opts?.search) {

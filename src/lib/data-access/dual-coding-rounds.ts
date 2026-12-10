@@ -23,7 +23,7 @@ export async function listRounds(
   const { from, to } = normalizePagination(opts);
   let query = client.from("dual_coding_rounds").select("*", { count: "exact" });
 
-  if (opts?.status) query = query.eq("status", opts.status);
+  if (opts?.status) query = query.eq("status", opts.status as "in_progress" | "both_done" | "disputed" | "arbitrated");
   if (opts?.coderId) {
     query = query.or(`coder_a_id.eq.${opts.coderId},coder_b_id.eq.${opts.coderId}`);
   }

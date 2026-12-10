@@ -26,8 +26,8 @@ export async function listTasks(
 
   let query = client.from("coding_tasks").select("*, articles(title, media, period, status, word_count)", { count: "exact" });
 
-  if (opts?.status) query = query.eq("status", opts.status);
-  if (opts?.taskType) query = query.eq("task_type", opts.taskType);
+  if (opts?.status) query = query.eq("status", opts.status as "open" | "in_progress" | "completed" | "reviewed");
+  if (opts?.taskType) query = query.eq("task_type", opts.taskType as "solo" | "dual");
   if (opts?.reviewerId) query = query.eq("reviewer_id", opts.reviewerId);
   if (opts?.pool) query = query.is("coder_a_id", null).eq("status", "open");
 

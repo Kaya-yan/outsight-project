@@ -73,7 +73,7 @@ export async function addCrawlJobCounts(
 ): Promise<void> {
   const { fetchedDelta = 0, newDelta = 0 } = counts;
   if (fetchedDelta === 0 && newDelta === 0) return;
-  // @ts-expect-error - Supabase RPC type inference for custom functions
+
   const result = await client.rpc("increment_crawl_job_counters", {
     p_job_id: jobId,
     p_fetched_delta: fetchedDelta,

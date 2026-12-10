@@ -20,7 +20,7 @@ export async function POST() {
 
   const cutoffDate = new Date(Date.now() - 90 * 24 * 60 * 60 * 1000).toISOString();
 
-  // @ts-expect-error - Supabase RPC type inference for custom functions
+
   const result = await supabase.rpc("archive_old_articles", {
     cutoff: cutoffDate,
   });
