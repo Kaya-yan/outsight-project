@@ -12,6 +12,8 @@ const LOG_PREFIX = "[LLM]";
 export interface LLMResult {
   text: string | null;
   error: string | null;
+  /** 'stop' = 正常结束；'length' = 输出被 max_tokens 截断（JSON 会不完整） */
+  finishReason?: string | null;
 }
 
 /**
@@ -85,6 +87,7 @@ export async function callLLMStream(
       let buffer = "";
       let fullText = "";
       let hasContent = false;
+      let finishReason: string | null = null;
 
       while (true) {
         const { done, value } = await reader.read();
@@ -109,6 +112,8 @@ export async function callLLMStream(
               fullText += delta;
               hasContent = true;
             }
+            const fr = parsed.choices?.[0]?.finish_reason;
+            if (fr) finishReason = fr;
             // Handle API error in stream
             if (parsed.error) {
               const errMsg = parsed.error.message ?? "API stream error";
@@ -132,8 +137,10 @@ export async function callLLMStream(
       }
 
       const resultText = fullText.trim();
-      console.log(`${LOG_PREFIX} Success: textLen=${resultText.length}, latency=${Date.now() - reqStart}ms`);
-      return { text: resultText, error: null };
+      console.log(
+        `${LOG_PREFIX} Success: textLen=${resultText.length}, finish=${finishReason ?? "-"}, latency=${Date.now() - reqStart}ms`,
+      );
+      return { text: resultText, error: null, finishReason };
     } catch (err) {
       const errMsg = err instanceof Error ? err.message : "请求失败";
       const errName = err instanceof Error ? err.name : "Unknown";

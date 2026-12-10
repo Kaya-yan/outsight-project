@@ -121,6 +121,50 @@ function normalizeQuote(s: string): string {
   return s.replace(/\s+/g, " ").trim();
 }
 
+function escapeRegex(s: string): string {
+  return s.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+}
+
+/**
+ * 在正文中定位引证（三级容错，尽量救回被轻微改写的引证）：
+ * 1) 精确匹配
+ * 2) 空白规范化后匹配
+ * 3) 取前 60% 词做弹性匹配（词间允许任意空白），命中的原文片段作为引证
+ */
+function matchQuoteInText(
+  fullText: string,
+  quote: string,
+): { text: string; start: number; end: number } | null {
+  const q = quote.trim();
+  if (q.length < 12) return null;
+
+  // 1) 精确
+  const exact = fullText.indexOf(q);
+  if (exact >= 0) return { text: q, start: exact, end: exact + q.length };
+
+  // 2) 空白规范化后匹配
+  const norm = locateQuote(fullText, q);
+  if (norm) return { text: fullText.slice(norm.start, norm.end), start: norm.start, end: norm.end };
+
+  // 3) 前缀弹性匹配（允许换行/空格差异）
+  const words = q.split(/\s+/).filter(Boolean);
+  if (words.length < 4) return null;
+  const take = Math.max(4, Math.ceil(words.length * 0.6));
+  const pattern = words.slice(0, take).map(escapeRegex).join("[\\s\\u3000]+");
+  try {
+    const re = new RegExp(pattern);
+    const m = re.exec(fullText);
+    if (m && m.index >= 0) {
+      const start = m.index;
+      const end = start + m[0].length;
+      if (end - start >= 30) return { text: fullText.slice(start, end), start, end };
+    }
+  } catch {
+    /* 忽略非法正则 */
+  }
+  return null;
+}
+
 /** 在全文中的定位（返回 UTF-16 偏移；找不到返回 null） */
 function locateQuote(fullText: string, quote: string): { start: number; end: number } | null {
   const direct = fullText.indexOf(quote);
@@ -159,9 +203,73 @@ function extractJson(raw: string): unknown {
   } catch {
     const start = cleaned.indexOf("{");
     const end = cleaned.lastIndexOf("}");
-    if (start >= 0 && end > start) return JSON.parse(cleaned.slice(start, end + 1));
+    if (start >= 0 && end > start) {
+      const sub = cleaned.slice(start, end + 1);
+      try {
+        return JSON.parse(sub);
+      } catch {
+        // 最后一次尝试：修复被截断的 JSON
+        const repaired = repairTruncatedJson(cleaned.slice(start));
+        return JSON.parse(repaired);
+      }
+    }
     throw new Error("模型输出不是合法 JSON");
   }
+}
+
+/** 修复被 max_tokens 截断的 JSON：截到最后完整元素并补齐括号/引号 */
+function repairTruncatedJson(input: string): string {
+  const stack: string[] = [];
+  let inStr = false;
+  let esc = false;
+  let lastComma = -1;
+
+  for (let i = 0; i < input.length; i++) {
+    const c = input[i];
+    if (inStr) {
+      if (esc) esc = false;
+      else if (c === "\\") esc = true;
+      else if (c === '"') inStr = false;
+      continue;
+    }
+    if (c === '"') {
+      inStr = true;
+      continue;
+    }
+    if (c === "{" || c === "[") stack.push(c);
+    else if (c === "}" || c === "]") stack.pop();
+    else if (c === "," && stack.length > 0) lastComma = i;
+  }
+
+  let body = input;
+  if (inStr) {
+    // 截断在字符串中：砍掉该字符串，回退到上一个逗号
+    body = lastComma >= 0 ? input.slice(0, lastComma) : input.slice(0, input.search(/"[^"]*$/));
+  } else if (stack.length > 0 && !/[}\]\\]\s*$/.test(input)) {
+    // 截断在值中间：回退到上一个逗号
+    if (lastComma >= 0) body = input.slice(0, lastComma);
+  }
+
+  // 重新计算未闭合括号（对裁剪后的 body）
+  const st: string[] = [];
+  let s = false;
+  let e = false;
+  for (const c of body) {
+    if (s) {
+      if (e) e = false;
+      else if (c === "\\") e = true;
+      else if (c === '"') s = false;
+      continue;
+    }
+    if (c === '"') s = true;
+    else if (c === "{" || c === "[") st.push(c);
+    else if (c === "}" || c === "]") st.pop();
+  }
+  let out = body.replace(/,\s*$/, "");
+  for (let i = st.length - 1; i >= 0; i--) {
+    out += st[i] === "{" ? "}" : "]";
+  }
+  return out;
 }
 
 /** 阶段 A：主框架判定 */
@@ -191,12 +299,18 @@ ${frameList}
 {"frame":"1|2|3|4|5","confidence":0.0,"rationale":"200字以内的判定理由，说明主导叙事","evidence":["原文中的短引证，最多3条，每条不超过80字"]}`;
 
   let lastErr = "";
-  for (let attempt = 1; attempt <= 2; attempt++) {
-    const res = await callLLMStream(system, user, { maxTokens: 900, timeoutMs: 60000, json: true, temperature: 0.2 });
+  let tokens = 1200;
+  for (let attempt = 1; attempt <= 3; attempt++) {
+    const res = await callLLMStream(system, user, { maxTokens: tokens, timeoutMs: 60000, json: true, temperature: 0.2 });
     if (res.error) { lastErr = res.error; continue; }
+    if (res.finishReason === "length") {
+      // 输出被截断 → 加倍 token 重试
+      lastErr = "输出被 max_tokens 截断";
+      tokens = Math.min(tokens * 2, 6000);
+      continue;
+    }
     try {
-      const parsed = FrameSchema.parse(extractJson(res.text ?? ""));
-      return parsed;
+      return FrameSchema.parse(extractJson(res.text ?? ""));
     } catch (e) {
       lastErr = e instanceof Error ? e.message : String(e);
     }
@@ -280,9 +394,16 @@ ${attrList}
 {"nodes":[{"code":"2.4","quotes":["原文引证1","原文引证2"]},{"code":"2.4.1","quotes":["原文引证1"]}],"issue":["B"],"issue_primary":["B"],"source":["S2"],"evaluation":["E2"],"strategy":["T1"]}`;
 
   let lastErr = "";
-  for (let attempt = 1; attempt <= 2; attempt++) {
-    const res = await callLLMStream(system, user, { maxTokens: 2000, timeoutMs: 120000, json: true, temperature: 0.2 });
+  let tokens = 4000;
+  for (let attempt = 1; attempt <= 3; attempt++) {
+    const res = await callLLMStream(system, user, { maxTokens: tokens, timeoutMs: 150000, json: true, temperature: 0.2 });
     if (res.error) { lastErr = res.error; continue; }
+    if (res.finishReason === "length") {
+      // 逐节点引证会让输出变长；被截断则加倍 token 重试
+      lastErr = "输出被 max_tokens 截断";
+      tokens = Math.min(tokens * 2, 16000);
+      continue;
+    }
     try {
       return NodesSchema.parse(extractJson(res.text ?? ""));
     } catch (e) {
@@ -350,7 +471,7 @@ export async function runAiCoding(
 
   const l2Codes: string[] = [];
   const l3Codes: string[] = [];
-  const nodeQuotes = new Map<string, string[]>();
+  const nodeQuotes = new Map<string, Array<{ text: string; start: number; end: number }>>();
 
   for (const item of picked.nodes) {
     const code = item.code.trim();
@@ -359,16 +480,15 @@ export async function runAiCoding(
       warnings.push(`丢弃不属于该框架的节点 ${code}`);
       continue;
     }
-    // 引证必须是正文中真实出现的片段（去空白后比对），否则丢弃
-    const quotes: string[] = [];
+    // 引证必须能落到正文真实片段上（三级容错），否则丢弃
+    const quotes: Array<{ text: string; start: number; end: number }> = [];
     for (const raw of item.quotes) {
-      const q = normalizeQuote(raw);
-      if (!q) continue;
-      if (!normalizeQuote(body).includes(normalizeQuote(q).slice(0, 40))) {
+      const hit = matchQuoteInText(body, raw);
+      if (!hit) {
         warnings.push(`节点 ${code} 的引证未在正文中找到，已丢弃`);
         continue;
       }
-      quotes.push(q);
+      quotes.push(hit);
       if (quotes.length >= 2) break;
     }
     if (quotes.length === 0) {
@@ -476,15 +596,14 @@ export async function runAiCoding(
     const nodeId = codeToNodeId.get(code);
     if (!nodeId) continue;
     for (const q of quotes) {
-      const pos = locateQuote(body, q);
       annRows.push({
         article_id: articleId,
         node_id: nodeId,
         coder_id: null,
         source: "ai",
-        quote_text: q,
-        start_offset: pos?.start ?? null,
-        end_offset: pos?.end ?? null,
+        quote_text: q.text,
+        start_offset: q.start,
+        end_offset: q.end,
         confidence: frame.confidence,
         metadata: { model: MODEL, prompt_version: CODING_PROMPT_VERSION },
       });

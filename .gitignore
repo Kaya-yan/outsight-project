@@ -43,3 +43,6 @@ next-env.d.ts
 
 # 安全审查报告（含漏洞细节，公开仓库不得提交）
 security_best_practices_report.md
+
+# AI 编码测试临时副本
+/.tmp-coding-test/
