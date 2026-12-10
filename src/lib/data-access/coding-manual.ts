@@ -252,6 +252,13 @@ export async function saveManualCoding(client: Client, coderId: string, input: S
       .eq("id", aiFrame.id);
   }
 
+  // 人工完成编码 → 文章状态置「编码完成」（已封存不动）
+  await client
+    .from("articles")
+    .update({ status: "编码完成" })
+    .eq("id", input.articleId)
+    .neq("status", "已封存");
+
   return {
     savedNodes: nodeIds.length,
     savedAttributes: attributeIds.length,

@@ -404,6 +404,14 @@ export async function runAiCoding(
     .eq("article_id", articleId)
     .eq("source", "ai");
 
+  // 编码成功 → 文章状态置「编码完成」（已封存不动）。
+  // 此前未回写状态，导致语料页筛「编码完成」永远为空。
+  await client
+    .from("articles")
+    .update({ status: "编码完成" })
+    .eq("id", articleId)
+    .neq("status", "已封存");
+
   return {
     frameCode: frame.frame,
     frameLabel: frameNode.label,

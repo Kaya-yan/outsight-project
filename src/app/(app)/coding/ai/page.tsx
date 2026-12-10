@@ -46,6 +46,7 @@ export default function AiCodingPage() {
   const [media, setMedia] = useState("");
   const [concurrency, setConcurrency] = useState(3);
   const [running, setRunning] = useState(false);
+  const [pausing, setPausing] = useState(false);
   const [progress, setProgress] = useState({ ok: 0, fail: 0, review: 0 });
   const [logs, setLogs] = useState<string[]>([]);
   const stopRef = useRef(false);
@@ -124,6 +125,7 @@ export default function AiCodingPage() {
     stopRef.current = false;
     failedRef.current = new Set();
     setRunning(true);
+    setPausing(false);
     setProgress({ ok: 0, fail: 0, review: 0 });
     let rounds = 0;
 
@@ -152,11 +154,24 @@ export default function AiCodingPage() {
           review: p.review + results.filter((r) => r === "review").length,
         }));
         await loadStats();
+
+        if (stopRef.current) {
+          pushLog(`⏸ 已暂停（本轮 ${batch.length} 篇已处理完）`);
+          break;
+        }
       }
     } finally {
       setRunning(false);
+      setPausing(false);
       await loadStats();
     }
+  };
+
+  const requestPause = () => {
+    if (!running || pausing) return;
+    stopRef.current = true;
+    setPausing(true);
+    pushLog("⏸ 已请求暂停：等待当前批次完成（最多并发数篇），不会丢失已处理结果…");
   };
 
   const reviewAction = async (row: ReviewRow, action: "accept" | "reject" | "modify") => {
@@ -259,8 +274,14 @@ export default function AiCodingPage() {
               ))}
             </select>
             {running ? (
-              <Button variant="outline" size="sm" className="h-8 text-xs" onClick={() => { stopRef.current = true; }}>
-                暂停
+              <Button
+                variant="outline"
+                size="sm"
+                className="h-8 text-xs"
+                onClick={requestPause}
+                disabled={pausing}
+              >
+                {pausing ? "正在暂停…" : "暂停"}
               </Button>
             ) : (
               <Button size="sm" className="h-8 text-xs bg-[#4A90A4] hover:bg-[#3D7D8F] text-white" onClick={startBatch} disabled={(stats?.pendingAi ?? 0) === 0}>

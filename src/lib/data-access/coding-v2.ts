@@ -64,7 +64,8 @@ export async function getCodingStats(client: Client): Promise<CodingStats> {
   ]);
 
   const { data: nodes } = await client.from("coding_nodes").select("id, code, label").eq("level", 1);
-  const labelByNode = new Map((nodes ?? []).map((n) => [n.id, `${n.code} ${n.label}`]));
+  // 分布图只显示框架名（编号前缀会干扰阅读）
+  const labelByNode = new Map((nodes ?? []).map((n) => [n.id, n.label]));
 
   const byFrame: Record<string, number> = {};
   let pendingReview = 0;
