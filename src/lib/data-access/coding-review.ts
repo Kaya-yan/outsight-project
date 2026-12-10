@@ -27,9 +27,10 @@ export interface ReviewQueueRow {
 /** 待复核队列（低置信度 / 混合矛盾 / 有告警的 AI 结果） */
 export async function listReviewQueue(
   client: Client,
-  opts: { limit?: number; media?: string } = {},
+  opts: { limit?: number; media?: string; scope?: "en" | "domestic" | "all" } = {},
 ): Promise<ReviewQueueRow[]> {
   const limit = Math.min(Math.max(opts.limit ?? 20, 1), 100);
+  const scope = opts.scope ?? "en";
 
   const { data: frames, error } = await client
     .from("article_frames")
@@ -42,8 +43,10 @@ export async function listReviewQueue(
   if (!frames || frames.length === 0) return [];
 
   const articleIds = frames.map((f) => f.article_id);
-  let aq = client.from("articles").select("id, title, media, publish_date").in("id", articleIds);
+  let aq = client.from("articles").select("id, title, media, publish_date, source").in("id", articleIds);
   if (opts.media) aq = aq.eq("media", opts.media);
+  if (scope === "domestic") aq = aq.eq("source", "domestic_media");
+  else if (scope === "en") aq = aq.neq("source", "domestic_media");
   const { data: articles, error: aErr } = await aq;
   if (aErr) throw new Error(aErr.message);
 

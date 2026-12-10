@@ -43,6 +43,7 @@ interface FrameNode {
 
 export default function AiCodingPage() {
   const [stats, setStats] = useState<CodingStats | null>(null);
+  const [scope, setScope] = useState<"en" | "domestic" | "all">("en");
   const [media, setMedia] = useState("");
   const [concurrency, setConcurrency] = useState(3);
   const [running, setRunning] = useState(false);
@@ -64,7 +65,7 @@ export default function AiCodingPage() {
 
   const loadStats = useCallback(async () => {
     try {
-      const res = await fetch("/api/ai/coding/stats");
+      const res = await fetch(`/api/ai/coding/stats?scope=${scope}`);
       if (res.ok) {
         const json = await res.json();
         setStats(json.data);
@@ -72,12 +73,12 @@ export default function AiCodingPage() {
     } catch {
       /* ignore */
     }
-  }, []);
+  }, [scope]);
 
   const loadQueue = useCallback(async () => {
     setQueueLoading(true);
     try {
-      const qs = new URLSearchParams({ limit: "20" });
+      const qs = new URLSearchParams({ limit: "20", scope });
       if (queueMedia) qs.set("media", queueMedia);
       const res = await fetch(`/api/ai/coding/review-queue?${qs}`);
       if (res.ok) {
@@ -87,7 +88,7 @@ export default function AiCodingPage() {
     } finally {
       setQueueLoading(false);
     }
-  }, [queueMedia]);
+  }, [queueMedia, scope]);
 
   useEffect(() => {
     loadStats();
@@ -96,7 +97,6 @@ export default function AiCodingPage() {
       .then((j) => setFrames(j?.data ?? []))
       .catch(() => {});
   }, [loadStats]);
-
   const processOne = async (article: PendingRow): Promise<"ok" | "fail" | "review"> => {
     try {
       const res = await fetch("/api/ai/coding/run", {
@@ -132,7 +132,7 @@ export default function AiCodingPage() {
     try {
       while (!stopRef.current && rounds < 400) {
         rounds += 1;
-        const qs = new URLSearchParams({ limit: String(concurrency * 3) });
+        const qs = new URLSearchParams({ limit: String(concurrency * 3), scope });
         if (media) qs.set("media", media);
         const res = await fetch(`/api/ai/coding/pending?${qs}`);
         if (!res.ok) {
@@ -207,6 +207,9 @@ export default function AiCodingPage() {
         <p className="text-xs text-[#7F8A93] mt-1">
           依据《涉华报道质性编码手册》两阶段编码：先定 5 类主框架，再选二三级节点与 4 类辅助属性。低置信度、混合/矛盾框架自动进入复核队列。
         </p>
+        <p className="text-xs text-[#E17055] mt-1">
+          注意：语料工作台只显示英文语料；国媒语料不会出现在那里，请在此切换「语料范围」查看与编码。
+        </p>
       </div>
 
       {/* 统计 */}
@@ -252,6 +255,17 @@ export default function AiCodingPage() {
         <CardContent className="p-4 space-y-3">
           <div className="flex flex-wrap items-center gap-3">
             <h3 className="text-sm font-medium text-[#2D3436]">批量执行</h3>
+            <select
+              value={scope}
+              onChange={(e) => setScope(e.target.value as "en" | "domestic" | "all")}
+              disabled={running}
+              className="h-8 rounded-md border border-[#E2E5E9] bg-white px-2 text-xs"
+              title="选择要编码的语料范围"
+            >
+              <option value="en">英文语料（外媒）</option>
+              <option value="domestic">国媒语料</option>
+              <option value="all">全部语料</option>
+            </select>
             <select
               value={media}
               onChange={(e) => setMedia(e.target.value)}

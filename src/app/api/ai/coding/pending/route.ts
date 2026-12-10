@@ -11,9 +11,11 @@ export async function GET(request: Request) {
   const { searchParams } = new URL(request.url);
   const limit = parseInt(searchParams.get("limit") ?? "20", 10);
   const media = searchParams.get("media") ?? undefined;
+  const scopeParam = searchParams.get("scope");
+  const scope = scopeParam === "domestic" || scopeParam === "all" ? scopeParam : "en";
 
   try {
-    const rows = await listPendingArticles(supabase, { limit, media });
+    const rows = await listPendingArticles(supabase, { limit, media, scope });
     return NextResponse.json({ data: rows, count: rows.length });
   } catch (err) {
     return NextResponse.json({ error: err instanceof Error ? err.message : "查询失败" }, { status: 500 });

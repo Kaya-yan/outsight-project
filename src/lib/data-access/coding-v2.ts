@@ -26,10 +26,20 @@ export interface CodingStats {
   byFrame: Record<string, number>;
 }
 
-/** 待 AI 编码的文章（按媒体筛选，供队友分工） */
+/** 语料范围：en=英文主流媒体（默认，排除国媒）；domestic=国媒语料；all=全部 */
+export type CorpusScope = "en" | "domestic" | "all";
+
+// eslint-disable-next-line @typescript-eslint/no-explicit-any
+function applyScope<T extends { eq: any; neq: any }>(q: T, scope: CorpusScope): T {
+  if (scope === "domestic") return q.eq("source", "domestic_media");
+  if (scope === "en") return q.neq("source", "domestic_media");
+  return q;
+}
+
+/** 待 AI 编码的文章（按语料范围 + 媒体筛选，供队友分工） */
 export async function listPendingArticles(
   client: Client,
-  opts: { limit?: number; media?: string } = {},
+  opts: { limit?: number; media?: string; scope?: CorpusScope } = {},
 ): Promise<PendingArticle[]> {
   const limit = Math.min(Math.max(opts.limit ?? 20, 1), 200);
 
@@ -38,6 +48,7 @@ export async function listPendingArticles(
     .select("id, title, media, publish_date, status")
     .eq("is_archived", false)
     .neq("status", "已封存");
+  q = applyScope(q, opts.scope ?? "en");
   if (opts.media) q = q.eq("media", opts.media);
   const { data: candidates, error } = await q.order("publish_date", { ascending: false }).limit(2000);
   if (error) throw new Error(`读取待编码文章失败: ${error.message}`);
@@ -53,15 +64,25 @@ export async function listPendingArticles(
   return ((candidates ?? []) as PendingArticle[]).filter((a) => !doneSet.has(a.id)).slice(0, limit);
 }
 
-/** 进度统计 */
-export async function getCodingStats(client: Client): Promise<CodingStats> {
-  const [totalRes, aiRes, framesRes] = await Promise.all([
-    client.from("articles").select("id", { count: "exact", head: true }).eq("is_archived", false),
-    client.from("article_frames").select("id", { count: "exact", head: true }).eq("source", "ai"),
-    fetchAllPages<{ node_id: string; review_status: string }>(() =>
-      client.from("article_frames").select("node_id, review_status").eq("source", "ai"),
-    ),
-  ]);
+/** 进度统计（按语料范围） */
+export async function getCodingStats(
+  client: Client,
+  scope: CorpusScope = "en",
+): Promise<CodingStats> {
+  // 范围文章 id（用于把 AI 结果限定在所选语料内）
+  const articles = await fetchAllPages<{ id: string; source: string }>(() =>
+    client.from("articles").select("id, source").eq("is_archived", false),
+  );
+  const scopedIds = new Set(
+    articles
+      .filter((a) => (scope === "all" ? true : scope === "domestic" ? a.source === "domestic_media" : a.source !== "domestic_media"))
+      .map((a) => a.id),
+  );
+
+  const framesRes = await fetchAllPages<{ article_id: string; node_id: string; review_status: string }>(() =>
+    client.from("article_frames").select("article_id, node_id, review_status").eq("source", "ai"),
+  );
+  const frames = framesRes.filter((f) => scopedIds.has(f.article_id));
 
   const { data: nodes } = await client.from("coding_nodes").select("id, code, label").eq("level", 1);
   // 分布图只显示框架名（编号前缀会干扰阅读）
@@ -72,7 +93,7 @@ export async function getCodingStats(client: Client): Promise<CodingStats> {
   let accepted = 0;
   let modified = 0;
   let rejected = 0;
-  for (const r of framesRes) {
+  for (const r of frames) {
     const label = labelByNode.get(r.node_id) ?? "未知";
     byFrame[label] = (byFrame[label] ?? 0) + 1;
     if (r.review_status === "pending") pendingReview += 1;
@@ -81,8 +102,8 @@ export async function getCodingStats(client: Client): Promise<CodingStats> {
     else if (r.review_status === "rejected") rejected += 1;
   }
 
-  const totalArticles = totalRes.count ?? 0;
-  const aiCoded = aiRes.count ?? framesRes.length;
+  const totalArticles = scopedIds.size;
+  const aiCoded = frames.length;
   return {
     totalArticles,
     aiCoded,
