@@ -141,7 +141,30 @@ export async function getAiCodingResult(client: Client, articleId: string) {
     reviewStatus: frame.review_status,
     reviewedAt: frame.reviewed_at,
     attributes: attrs,
+    nodes: await resolveNodeCodes(client, frame.evidence as Record<string, unknown>),
   };
+}
+
+/** 把 evidence.nodes 里的节点编号解析为「编号 + 名称」 */
+async function resolveNodeCodes(client: Client, evidence: Record<string, unknown>) {
+  const evNodes = (evidence.nodes ?? {}) as { l2?: string[]; l3?: string[] };
+  const codes = [...(evNodes.l2 ?? []), ...(evNodes.l3 ?? [])];
+  if (codes.length === 0) return { l2: [], l3: [] };
+
+  const { data } = await client
+    .from("coding_nodes")
+    .select("code, label, level, description")
+    .in("code", codes);
+
+  const byCode = new Map((data ?? []).map((n) => [n.code, n]));
+  const map = (list: string[]) =>
+    list.map((c) => ({
+      code: c,
+      label: byCode.get(c)?.label ?? c,
+      description: byCode.get(c)?.description ?? null,
+    }));
+
+  return { l2: map(evNodes.l2 ?? []), l3: map(evNodes.l3 ?? []) };
 }
 
 /** 复核动作：采纳 / 改判 / 转人工 */
