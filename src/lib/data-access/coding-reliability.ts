@@ -176,7 +176,7 @@ export async function getReliability(client: Client, scope: "sample" | "all" = "
 
   // 3) 节点层（annotations）
   const anns = await fetchAllPages<{ article_id: string; coder_id: string; node_id: string }>(() =>
-    client.from("annotations").select("article_id, coder_id, node_id"),
+    client.from("annotations").select("article_id, coder_id, node_id").eq("source", "human"),
   );
   const scopedAnns = scopeIds ? anns.filter((a) => scopeIds.includes(a.article_id)) : anns;
   const annByArticleCoder = new Map<string, Set<string>>();

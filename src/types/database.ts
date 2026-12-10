@@ -229,7 +229,8 @@ export interface Database {
           id: string;
           article_id: string;
           node_id: string;
-          coder_id: string;
+          coder_id: string | null;
+          source: "ai" | "human";
           task_id: string | null;
           quote_text: string | null;
           start_offset: number | null;
@@ -247,7 +248,8 @@ export interface Database {
           id?: string;
           article_id: string;
           node_id: string;
-          coder_id: string;
+          coder_id?: string | null;
+          source?: "ai" | "human";
           task_id?: string | null;
           quote_text?: string | null;
           start_offset?: number | null;
@@ -258,6 +260,8 @@ export interface Database {
         };
         Update: {
           node_id?: string;
+          coder_id?: string | null;
+          source?: "ai" | "human";
           task_id?: string | null;
           quote_text?: string | null;
           start_offset?: number | null;

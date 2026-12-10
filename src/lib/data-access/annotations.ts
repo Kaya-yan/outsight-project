@@ -12,12 +12,13 @@ export async function listAnnotationsByArticle(client: Client, articleId: string
     .from("annotations")
     .select("*")
     .eq("article_id", articleId)
+    .eq("source", "human") // AI 片段引证不参与人工标注展示/一致性计算
     .order("created_at", { ascending: true });
   return { data: (data ?? []) as Annotation[], error };
 }
 
 export async function listAnnotationsByCoder(client: Client, coderId: string, resolved?: boolean): Promise<QueryResult<Annotation[]>> {
-  let query = client.from("annotations").select("*").eq("coder_id", coderId);
+  let query = client.from("annotations").select("*").eq("coder_id", coderId).eq("source", "human");
   if (resolved !== undefined) query = query.eq("is_resolved", resolved);
   const { data, error } = await query;
   return { data: (data ?? []) as Annotation[], error };

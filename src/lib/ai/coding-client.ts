@@ -53,8 +53,15 @@ const FrameSchema = z.object({
 });
 
 const NodesSchema = z.object({
-  l2: z.array(z.string()).default([]),
-  l3: z.array(z.string()).default([]),
+  // Nvivo 式：每个选中的二/三级节点附 1–2 条原文引证
+  nodes: z
+    .array(
+      z.object({
+        code: z.string(),
+        quotes: z.array(z.string()).max(3).default([]),
+      }),
+    )
+    .default([]),
   issue: z.array(z.string()).default([]),
   issue_primary: z.array(z.string()).default([]),
   source: z.array(z.string()).default([]),
@@ -107,6 +114,42 @@ export function truncateContent(text: string): { text: string; truncated: boolea
   const head = t.slice(0, 9000);
   const tail = t.slice(-3000);
   return { text: `${head}\n\n[……中段省略……]\n\n${tail}`, truncated: true };
+}
+
+/** 引证比对规范化：去空白差异（模型可能压缩空格/换行） */
+function normalizeQuote(s: string): string {
+  return s.replace(/\s+/g, " ").trim();
+}
+
+/** 在全文中的定位（返回 UTF-16 偏移；找不到返回 null） */
+function locateQuote(fullText: string, quote: string): { start: number; end: number } | null {
+  const direct = fullText.indexOf(quote);
+  if (direct >= 0) return { start: direct, end: direct + quote.length };
+  // 规范化后再找：以空白压缩后的位置近似映射
+  const flat = fullText.replace(/\s+/g, " ");
+  const q = normalizeQuote(quote);
+  const idx = flat.indexOf(q);
+  if (idx < 0) return null;
+  // 粗略映射回原文偏移（按压缩前后累计长度）
+  let srcIdx = 0;
+  let flatIdx = 0;
+  let start = -1;
+  let end = -1;
+  while (srcIdx < fullText.length) {
+    if (flatIdx === idx) start = srcIdx;
+    if (flatIdx === idx + q.length) { end = srcIdx; break; }
+    const ch = fullText[srcIdx];
+    if (/\s/.test(ch)) {
+      // 连续空白折叠为一个空格
+      if (flat[flatIdx] === " ") flatIdx += 1;
+      srcIdx += 1;
+    } else {
+      flatIdx += 1;
+      srcIdx += 1;
+    }
+  }
+  if (start >= 0 && end > start) return { start, end };
+  return null;
 }
 
 function extractJson(raw: string): unknown {
@@ -226,18 +269,19 @@ ${l3List}
 ${attrList}
 
 【规则】
-1. l2/l3 只能从上面列出的编号中选择；不得选择其他框架的节点。
-2. 至少选择 1 个二级节点；三级节点只选报道中有明确对应的话语表现，没有就留空数组。
-3. 议题领域 issue 可多选；issue_primary 必须是 issue 的子集，表示主要议题。
-4. 信息来源 source、评价方式 evaluation、话语呈现策略 strategy 均可多选，只能选报道中确有体现的项。
-5. 只依据正文内容判断，不得推测正文未出现的信息。
+1. nodes 中每个 code 只能从上面列出的编号中选择；不得选择其他框架的节点。
+2. 至少选择 1 个二级节点；三级节点只选报道中有明确对应的话语表现。
+3. **每个选中的节点必须给出 1–2 条原文引证（quotes）**：必须逐字摘录正文中的原句或短语（20–150 字），不得改写、拼接或翻译；引证要能直接说明该节点为何成立。找不到合适引证的节点不要选。
+4. 议题领域 issue 可多选；issue_primary 必须是 issue 的子集，表示主要议题。
+5. 信息来源 source、评价方式 evaluation、话语呈现策略 strategy 均可多选，只能选报道中确有体现的项。
+6. 只依据正文内容判断，不得推测正文未出现的信息。
 
 输出 JSON（严格按此结构，未选中的项用空数组）：
-{"l2":["1.2"],"l3":["1.2.1"],"issue":["B"],"issue_primary":["B"],"source":["S2"],"evaluation":["E2"],"strategy":["T1"]}`;
+{"nodes":[{"code":"2.4","quotes":["原文引证1","原文引证2"]},{"code":"2.4.1","quotes":["原文引证1"]}],"issue":["B"],"issue_primary":["B"],"source":["S2"],"evaluation":["E2"],"strategy":["T1"]}`;
 
   let lastErr = "";
   for (let attempt = 1; attempt <= 2; attempt++) {
-    const res = await callLLMStream(system, user, { maxTokens: 1200, timeoutMs: 90000, json: true, temperature: 0.2 });
+    const res = await callLLMStream(system, user, { maxTokens: 2000, timeoutMs: 120000, json: true, temperature: 0.2 });
     if (res.error) { lastErr = res.error; continue; }
     try {
       return NodesSchema.parse(extractJson(res.text ?? ""));
@@ -299,23 +343,43 @@ export async function runAiCoding(
     root.lft != null && root.rgt != null && n.lft != null && n.rgt != null &&
     n.lft > root.lft && n.rgt < root.rgt;
 
-  const validL2 = new Set(codebook.nodes.filter((n) => n.level === 2 && inSubtree(n)).map((n) => n.code));
-  const validL3 = new Set(codebook.nodes.filter((n) => n.level === 3 && inSubtree(n)).map((n) => n.code));
   const validAttr = new Map<string, Set<string>>();
   for (const g of ["issue", "source", "evaluation", "strategy"]) {
     validAttr.set(g, new Set(codebook.attributes.filter((a) => a.group_code === g).map((a) => a.code)));
   }
 
-  const l2Codes = [...new Set(picked.l2)].filter((c) => {
-    if (validL2.has(c)) return true;
-    warnings.push(`丢弃不属于该框架的二级节点 ${c}`);
-    return false;
-  });
-  const l3Codes = [...new Set(picked.l3)].filter((c) => {
-    if (validL3.has(c)) return true;
-    warnings.push(`丢弃不属于该框架的三级节点 ${c}`);
-    return false;
-  });
+  const l2Codes: string[] = [];
+  const l3Codes: string[] = [];
+  const nodeQuotes = new Map<string, string[]>();
+
+  for (const item of picked.nodes) {
+    const code = item.code.trim();
+    const node = codebook.nodes.find((n) => n.code === code && inSubtree(n) && n.level >= 2);
+    if (!node) {
+      warnings.push(`丢弃不属于该框架的节点 ${code}`);
+      continue;
+    }
+    // 引证必须是正文中真实出现的片段（去空白后比对），否则丢弃
+    const quotes: string[] = [];
+    for (const raw of item.quotes) {
+      const q = normalizeQuote(raw);
+      if (!q) continue;
+      if (!normalizeQuote(body).includes(normalizeQuote(q).slice(0, 40))) {
+        warnings.push(`节点 ${code} 的引证未在正文中找到，已丢弃`);
+        continue;
+      }
+      quotes.push(q);
+      if (quotes.length >= 2) break;
+    }
+    if (quotes.length === 0) {
+      warnings.push(`节点 ${code} 没有有效原文引证，保留节点但不生成片段标注`);
+    } else {
+      nodeQuotes.set(code, quotes);
+    }
+    if (node.level === 2) l2Codes.push(code);
+    else l3Codes.push(code);
+  }
+
   const cleanGroup = (g: string, codes: string[]) => {
     const valid = validAttr.get(g)!;
     return [...new Set(codes)].filter((c) => {
@@ -343,7 +407,15 @@ export async function runAiCoding(
   const reviewStatus: "not_reviewed" | "pending" = needsReview ? "pending" : "not_reviewed";
 
   // ── 落库（覆盖本文章旧的 AI 结果）──
-  const evidence = { rationale: frame.rationale, quotes: frame.evidence, warnings, truncated, prompt_version: CODING_PROMPT_VERSION };
+  const nodeQuotesObj = Object.fromEntries(nodeQuotes);
+  const evidence = {
+    rationale: frame.rationale,
+    quotes: frame.evidence,
+    warnings,
+    truncated,
+    prompt_version: CODING_PROMPT_VERSION,
+    node_quotes: nodeQuotesObj,
+  };
   const { data: existing } = await client
     .from("article_frames")
     .select("id")
@@ -394,6 +466,36 @@ export async function runAiCoding(
   if (attrRows.length > 0) {
     const { error: attrErr } = await client.from("article_attributes").insert(attrRows);
     if (attrErr) throw new Error(`写入辅助属性失败: ${attrErr.message}`);
+  }
+
+  // ── 片段编码（Nvivo 式）：每个节点 1–2 条引证写入 annotations ──
+  await client.from("annotations").delete().eq("article_id", articleId).eq("source", "ai");
+  const codeToNodeId = new Map(codebook.nodes.map((n) => [n.code, n.id]));
+  const annRows: Database["public"]["Tables"]["annotations"]["Insert"][] = [];
+  for (const [code, quotes] of nodeQuotes) {
+    const nodeId = codeToNodeId.get(code);
+    if (!nodeId) continue;
+    for (const q of quotes) {
+      const pos = locateQuote(body, q);
+      annRows.push({
+        article_id: articleId,
+        node_id: nodeId,
+        coder_id: null,
+        source: "ai",
+        quote_text: q,
+        start_offset: pos?.start ?? null,
+        end_offset: pos?.end ?? null,
+        confidence: frame.confidence,
+        metadata: { model: MODEL, prompt_version: CODING_PROMPT_VERSION },
+      });
+    }
+  }
+  if (annRows.length > 0) {
+    // 分批写入，避免单请求过大
+    for (let i = 0; i < annRows.length; i += 50) {
+      const { error: annErr } = await client.from("annotations").insert(annRows.slice(i, i + 50));
+      if (annErr) throw new Error(`写入片段标注失败: ${annErr.message}`);
+    }
   }
 
   // 节点代码也存一份到 evidence，便于复核界面直接展示

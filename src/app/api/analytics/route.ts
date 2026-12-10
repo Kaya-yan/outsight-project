@@ -27,9 +27,9 @@ async function buildAnalytics(supabase: Awaited<ReturnType<typeof createClient>>
     roundsRes,
     allNodes,
   ] = await Promise.all([
-    supabase.from("annotations").select("id", { count: "exact", head: true }),
+    supabase.from("annotations").select("id", { count: "exact", head: true }).eq("source", "human"),
     fetchAllPages<{ node_id: string; coder_id: string; article_id: string }>(() =>
-      supabase.from("annotations").select("node_id, coder_id, article_id"),
+      supabase.from("annotations").select("node_id, coder_id, article_id").eq("source", "human"),
     ),
     supabase.from("articles").select("id", { count: "exact", head: true }).eq("is_archived", false),
     fetchAllPages<{ media: string | null; period: string | null; status: string | null }>(() =>

@@ -155,6 +155,14 @@ export async function getAiCodingResult(client: Client, articleId: string) {
       .filter(Boolean) as typeof attrs;
   }
 
+  // 正文（供 Nvivo 式左右对照视图）
+  const { data: article } = await client
+    .from("articles")
+    .select("full_text, content")
+    .eq("id", articleId)
+    .maybeSingle();
+  const fullText = (article?.full_text ?? article?.content ?? "") as string;
+
   return {
     frame: node ? { code: node.code, label: node.label } : null,
     confidence: frame.confidence,
@@ -162,30 +170,71 @@ export async function getAiCodingResult(client: Client, articleId: string) {
     reviewStatus: frame.review_status,
     reviewedAt: frame.reviewed_at,
     attributes: attrs,
-    nodes: await resolveNodeCodes(client, frame.evidence as Record<string, unknown>),
+    fullText,
+    nodes: await resolveNodeQuotes(client, articleId),
   };
 }
 
-/** 把 evidence.nodes 里的节点编号解析为「编号 + 名称」 */
-async function resolveNodeCodes(client: Client, evidence: Record<string, unknown>) {
-  const evNodes = (evidence.nodes ?? {}) as { l2?: string[]; l3?: string[] };
-  const codes = [...(evNodes.l2 ?? []), ...(evNodes.l3 ?? [])];
-  if (codes.length === 0) return { l2: [], l3: [] };
+export interface QuoteItem {
+  text: string;
+  start: number | null;
+  end: number | null;
+}
 
-  const { data } = await client
+export interface NodeWithQuotes {
+  code: string;
+  label: string;
+  description: string | null;
+  quotes: QuoteItem[];
+}
+
+/** 从 annotations（source=ai）读取「节点 + 引证」，供详情页高亮对照 */
+async function resolveNodeQuotes(
+  client: Client,
+  articleId: string,
+): Promise<{ l2: NodeWithQuotes[]; l3: NodeWithQuotes[] }> {
+  const { data: anns } = await client
+    .from("annotations")
+    .select("node_id, quote_text, start_offset, end_offset")
+    .eq("article_id", articleId)
+    .eq("source", "ai");
+
+  if (!anns || anns.length === 0) return { l2: [], l3: [] };
+
+  const nodeIds = [...new Set(anns.map((a) => a.node_id))];
+  const { data: nodes } = await client
     .from("coding_nodes")
-    .select("code, label, level, description")
-    .in("code", codes);
+    .select("id, code, label, level, description")
+    .in("id", nodeIds);
+  const byId = new Map((nodes ?? []).map((n) => [n.id, n]));
 
-  const byCode = new Map((data ?? []).map((n) => [n.code, n]));
-  const map = (list: string[]) =>
-    list.map((c) => ({
-      code: c,
-      label: byCode.get(c)?.label ?? c,
-      description: byCode.get(c)?.description ?? null,
-    }));
+  const grouped = new Map<string, NodeWithQuotes & { level: number }>();
+  for (const a of anns) {
+    const n = byId.get(a.node_id);
+    if (!n) continue;
+    if (!grouped.has(n.id)) {
+      grouped.set(n.id, { code: n.code, label: n.label, description: n.description, quotes: [], level: n.level });
+    }
+    if (a.quote_text) {
+      grouped.get(n.id)!.quotes.push({
+        text: a.quote_text,
+        start: a.start_offset ?? null,
+        end: a.end_offset ?? null,
+      });
+    }
+  }
 
-  return { l2: map(evNodes.l2 ?? []), l3: map(evNodes.l3 ?? []) };
+  const all = [...grouped.values()].sort((a, b) => a.code.localeCompare(b.code));
+  const strip = (n: NodeWithQuotes & { level: number }): NodeWithQuotes => ({
+    code: n.code,
+    label: n.label,
+    description: n.description,
+    quotes: n.quotes,
+  });
+  return {
+    l2: all.filter((n) => n.level === 2).map(strip),
+    l3: all.filter((n) => n.level === 3).map(strip),
+  };
 }
 
 /** 复核动作：采纳 / 改判 / 转人工 */
